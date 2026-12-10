@@ -51,14 +51,14 @@ def main():
     parser.add_argument('--confirm', default='', help='RECONCILE followed by the exact environment name; omit for preview')
     args = parser.parse_args()
     if os.geteuid() != 0:
-        raise SystemExit('Run with sudo using /opt/oke-rdma-control/venv/bin/python.')
-    root = Path('/opt/oke-rdma-control')
+        raise SystemExit('Run with sudo using /opt/oke-hpc-control/venv/bin/python.')
+    root = Path('/opt/oke-hpc-control')
     sys.path.insert(0, str(root))
-    os.environ.update(HPC_CONTROL_CONFIG='/etc/oke-rdma-control/config.json',
-                      HPC_CONTROL_DB='/var/lib/oke-rdma-control/control.db',
-                      HPC_CONTROL_STATE_DIR='/var/lib/oke-rdma-control',
-                      HPC_CONTROL_RDMA_CONFIG='/var/lib/oke-rdma-control/rdma-config.json',
-                      KUBECONFIG='/etc/oke-rdma-control/kube/config',
+    os.environ.update(HPC_CONTROL_CONFIG='/etc/oke-hpc-control/config.json',
+                      HPC_CONTROL_DB='/var/lib/oke-hpc-control/control.db',
+                      HPC_CONTROL_STATE_DIR='/var/lib/oke-hpc-control',
+                      HPC_CONTROL_RDMA_CONFIG='/var/lib/oke-hpc-control/rdma-config.json',
+                      KUBECONFIG='/etc/oke-hpc-control/kube/config',
                       KUBECTL_KUBERC='false', OCI_CLI_AUTH='instance_principal',
                       PATH=str(root/'venv/bin')+':/usr/local/bin:/usr/bin:/usr/sbin:/bin:/sbin')
     # Match both systemd services before accessing SQLite or replacing journals.

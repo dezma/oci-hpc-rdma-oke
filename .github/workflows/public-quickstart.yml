@@ -1,0 +1,135 @@
+name: Build public OKE HPC quickstart
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.11.4
+      - run: |
+          python -m pip install -r control/requirements.lock pytest httpx python-hcl2==8.2.0
+          npm ci
+          bash provisioning/build-release.sh
+          terraform -chdir=terraform init -backend=false -lockfile=readonly
+          make test
+          npm run test:ui
+          make test-operator-image
+  build-image:
+    needs: checks
+    name: ${{ matrix.workload }} on ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        workload: [science, inference]
+        arch: [amd64, arm64]
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    env:
+      ARCH: ${{ matrix.arch }}
+      WORKLOAD: ${{ matrix.workload }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and exercise the native image
+        run: |
+          set -euo pipefail
+          test "$(dpkg --print-architecture)" = "$ARCH"
+          recipe=Dockerfile
+          if [[ "$WORKLOAD" = inference ]]; then recipe=Dockerfile.portable; fi
+          docker build --platform "linux/$ARCH" -f "workloads/$WORKLOAD/$recipe" -t hpc-test "workloads/$WORKLOAD"
+          test "$(docker inspect -f '{{.Architecture}}' hpc-test)" = "$ARCH"
+          if [[ "$WORKLOAD" = science ]]; then
+            for app in copper cavity; do
+              docker run --rm hpc-test bash -ec '
+                mkdir -p /run/bench && hostname > /run/bench/node
+                python3 /opt/science/case.py "$1" 1 2 2
+                mpirun --allow-run-as-root --oversubscribe -n 2 /opt/science/rank.sh "$1"
+              ' bash "$app" >/dev/null 2>&1 || {
+                echo "::error::$app smoke test failed on $ARCH"
+                exit 1
+              }
+            done
+          else
+            docker run --rm -i hpc-test python3 - <<'PY'
+          import agent
+          from pathlib import Path
+          log = Path('/tmp/llama.log')
+          exe = str(agent.ENGINES / 'ggml/llama-server')
+          with agent.process([exe, '-m', str(agent.MODEL), '-t', '2', '-c', '2048', '-ngl', '0', '--port', '8080'], log) as proc:
+              agent.await_service(proc, None, log)
+              agent.request_tokens(2, warm=True)
+          PY
+          fi
+      - name: Push the tested image
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          repo="ghcr.io/${GITHUB_REPOSITORY,,}-$WORKLOAD"
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          ref="$repo:run-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$ARCH"
+          docker tag hpc-test "$ref"
+          docker push "$ref"
+          docker inspect -f '{{index .RepoDigests 0}}' "$ref" > "$WORKLOAD-$ARCH.ref"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ref-${{ matrix.workload }}-${{ matrix.arch }}
+          path: '*.ref'
+  package:
+    needs: build-image
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ref-*
+          merge-multiple: true
+          path: refs
+      - name: Bundle anonymous-pull image digests in the ORM
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          anonymous=$(mktemp -d)
+          for workload in science inference; do
+            repo="ghcr.io/${GITHUB_REPOSITORY,,}-$workload"
+            ref="$repo:run-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+            docker buildx imagetools create -t "$ref" "$(cat "refs/$workload-amd64.ref")" "$(cat "refs/$workload-arm64.ref")"
+            digest=$(docker buildx imagetools inspect "$ref" | awk '$1 == "Digest:" && !seen++ {print $2}')
+            [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+            docker --config "$anonymous" manifest inspect "$repo@$digest" > manifest.json
+            jq -e '([.manifests[].platform | select(.os == "linux") | .architecture] | unique) == ["amd64","arm64"]' manifest.json
+            echo "$repo@$digest" > "refs/$workload.ref"
+          done
+          jq -n --arg science "$(cat refs/science.ref)" --arg inference "$(cat refs/inference.ref)" \
+            '{science:$science,inference:$inference}' > provisioning/release-images.json
+          bash provisioning/build-release.sh
+          (cd dist && sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oke-hpc-public-quickstart
+          path: |
+            dist/
+            provisioning/build-orm.sh
+            provisioning/release-images.json

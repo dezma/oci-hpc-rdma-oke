@@ -7,11 +7,12 @@ import time
 import uuid
 import yaml
 from .config import Settings, public_settings
+from .cpu_pools import disk_pressure
 from .provider_base import BaseProvider, ProviderError
 from . import dranet
 from .db import list_jobs
 
-STATE_DIR = Path(os.environ.get('HPC_CONTROL_STATE_DIR', '/var/lib/oke-rdma-control'))
+STATE_DIR = Path(os.environ.get('HPC_CONTROL_STATE_DIR', '/var/lib/oke-hpc-control'))
 
 
 def ready(node):
@@ -113,8 +114,17 @@ class LiveProvider(BaseProvider):
         return {'nodes': [{'name': n['metadata']['name'], **cache.get(n['metadata']['name'], {})} for n in self._selected()],
                 'configured': self.s.rdma_config(), 'source': 'Fixed host readiness inventory; no VF-count heuristic.'}
 
+    def standard_workers(self):
+        from .cpu_pools import NETWORK_LABEL, standard_row
+        rows = self._json(['get', 'nodes', '-l', NETWORK_LABEL+'=standard']).get('items', [])
+        return [row for item in rows if (row := standard_row(item)) is not None]
+
     def inventory(self):
         nodes = self._rdma_nodes()
+        if not nodes and not self.s.node_pool_id:
+            return {'nodes': [], 'claims': [], 'issues': [], 'driver_installed': False,
+                    'driver_ready': False, 'device_class': False, 'capacity': {'total':0,'free':0,'claims':0},
+                    'observed_at':time.time()}
         slices = self._json(['get', 'resourceslices', '--field-selector=spec.driver=dra.net']).get('items', [])
         claims = self._json(['get', 'resourceclaims', '-A']).get('items', [])
         pods = self._json(['get', 'pods', '-A']).get('items', [])
@@ -166,10 +176,10 @@ class LiveProvider(BaseProvider):
                 conflicting = [p['metadata']['name'] for p in pods if p.get('spec', {}).get('nodeName') == name
                                and p['metadata']['name'].startswith('sriov-network-config-daemon') and not p['metadata'].get('deletionTimestamp')]
                 if conflicting: node_issues.append('SR-IOV config daemon still targets this Dranet node.')
-            row = {'name': name, 'uid': node['metadata'].get('uid', ''), 'boot_id': node.get('status', {}).get('nodeInfo', {}).get('bootID', ''), 'dranet_ready': name in ds_ready, 'mode': labels.get('oke-rdma-mode', 'unassigned'), 'ready': ready(node),
+            row = {'name': name, 'uid': node['metadata'].get('uid', ''), 'boot_id': node.get('status', {}).get('nodeInfo', {}).get('bootID', ''), 'disk_pressure': disk_pressure(node), 'dranet_ready': name in ds_ready, 'mode': labels.get('oke-rdma-mode', 'unassigned'), 'ready': ready(node),
                    'cordoned': node.get('spec', {}).get('unschedulable', False), 'devices': devices,
                    'shape': labels.get('node.kubernetes.io/instance-type', ''),
-                   'zone': labels.get('topology.kubernetes.io/zone', ''), 'issues': node_issues,
+                   'pool': labels.get('hpc.oke.dev/pool', 'rdma'), 'zone': labels.get('topology.kubernetes.io/zone', ''), 'arch': node.get('status', {}).get('nodeInfo', {}).get('architecture',''), 'issues': node_issues,
                    'host_findings': cache.get(name, {}).get('findings', []), 'host_reports': cache.get(name, {}).get('reports', {}),
                    'hardware_identity': cache.get(name, {}).get('hardware_identity', {}) if cache.get(name, {}).get('hardware_identity', {}).get('boot_id') == node.get('status', {}).get('nodeInfo', {}).get('bootID') and cache.get(name, {}).get('hardware_identity', {}).get('instance_id') == self._node_instance_id(node) else {},
                    'host_check_at': cache.get(name, {}).get('at'), 'host_issues': self._host_issues(node) if selected else [],
@@ -211,10 +221,20 @@ class LiveProvider(BaseProvider):
     def environment(self):
         marker = STATE_DIR / 'rdma-reset.json'
         reset_at = json.loads(marker.read_text()).get('reset_at', 0) if marker.exists() else 0
-        return {'reset_at': reset_at, **public_settings(self.s), **self.inventory(), 'dranet_version': dranet.VERSION,
+        inv = self.inventory()
+        return {'reset_at': reset_at, **public_settings(self.s), **inv, 'standard_deployment': not self.s.node_pool_id and not inv['nodes'] and not self.s.fabric_configured, 'standard_workers':self.standard_workers(), 'dranet_version': dranet.VERSION,
                 'mode': self.s.mode, 'platform': {'kubernetes_version': self.s.kubernetes_version}}
 
     def preflight(self):
+        if self.s.fabric_configured is False and not self.s.node_pool_id and not self._rdma_nodes():
+            workers = self.standard_workers()
+            checks = [{'name': w['name'], 'status': 'pass' if w['ready'] and not w['cordoned'] and not w['issues'] else 'block',
+                       'detail': w['issues'] or ('Ready for scheduling' if w['ready'] and not w['cordoned'] else 'Not ready for scheduling')}
+                      for w in workers]
+            if not checks:
+                checks.append({'name': 'CPU worker pools', 'status': 'block',
+                               'detail': 'No workload workers have registered. Check the pool count and OKE work request.'})
+            return {'scope': 'standard', 'checks': checks, 'blocking': sum(c['status'] == 'block' for c in checks)}
         checks = []
         try:
             self.validate_rdma_selection(self.s.rdma_config())
@@ -234,6 +254,8 @@ class LiveProvider(BaseProvider):
     def install_dranet(self):
         self.report_progress('Reviewing prerequisites', 0, 3)
         pf = self.preflight()
+        if pf.get('scope') == 'standard':
+            raise ProviderError('This cluster has no RDMA workload pool. Use Benchmarks for local CPU or TCP tests.')
         if pf['blocking']: raise ProviderError(json.dumps(pf))
         inv = self.inventory()
         if any('SR-IOV config daemon' in x['message'] for x in inv['issues']):
@@ -252,7 +274,7 @@ class LiveProvider(BaseProvider):
             if self.s.operator_kubernetes_access_mode == 'least_privilege_rbac':
                 raise ProviderError('Dranet installation creates privileged infrastructure and RBAC. A cluster administrator must run the documented Helm installation once; this restricted operator can then verify it and manage workloads.')
             chart = Path(__file__).resolve().parents[1] / 'vendor' / 'dranet-v1.5.0.tgz'
-            if not chart.exists(): raise ProviderError('Bundled Dranet chart is missing. Rebuild the operator payload.')
+            if not chart.exists(): raise ProviderError('The pinned Dranet chart is missing. On the operator run sudo bash /opt/oke-hpc-control/bootstrap/fetch-vendor.sh, then retry.')
             STATE_DIR.mkdir(parents=True, exist_ok=True)
             val = STATE_DIR / 'dranet-values.yaml'; val.write_text(yaml.safe_dump(dranet.values(self.s)))
             self._run(['helm', 'upgrade', '--install', 'dranet', str(chart), '-n', 'kube-system', '-f', str(val), '--wait', '--timeout', '3m'], timeout=210)
@@ -324,6 +346,13 @@ class LiveProvider(BaseProvider):
         available = [n['name'] for n in inv['nodes'] if n['mode'] == 'dranet' and n['ready'] and not n['cordoned']
                      and not n['issues'] and any(d['valid'] and not d['allocated'] for d in n['devices'])]
         if bool(server_node) != bool(client_node): raise ProviderError('Select both endpoints or leave both automatic.')
+        # A fabric test must stay inside one managed pool / OCI Compute Cluster.
+        pools = {n['name']: n.get('pool') or 'rdma' for n in inv['nodes']}
+        if server_node and client_node and pools.get(server_node) != pools.get(client_node):
+            raise ProviderError('Choose two RDMA workers in the same workload pool and Compute Cluster.')
+        grouped = {}
+        for name in available: grouped.setdefault(pools[name], []).append(name)
+        available = grouped.get(pools.get(server_node), []) if server_node else max(grouped.values(), key=len, default=[])
         pair = [server_node, client_node] if server_node else available[:2]
         if len(pair) != 2 or pair[0] == pair[1] or any(n not in available for n in pair):
             raise ProviderError('Two distinct Ready, schedulable nodes with free DRA devices are required. Existing claims reserve capacity; remove only your completed workload claims.')

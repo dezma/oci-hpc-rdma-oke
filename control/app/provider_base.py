@@ -83,7 +83,12 @@ class BaseProvider:
 
     def _rdma_nodes(self) -> list[dict[str, Any]]:
         result = self.kubectl(["get", "nodes", "-l", "oci-rdma=true", "-o", "json"])
-        return json.loads(result.stdout).get("items", [])
+        nodes = json.loads(result.stdout).get("items", [])
+        for node in nodes:
+            meta = node.get("metadata", {})
+            if meta.get("labels", {}).get("oke-hpc-role") == "operations":
+                raise ProviderError(f"Conflicting RDMA and operations labels on {meta.get('name')}. Verify the node pool and correct the labels before targeting workers.")
+        return nodes
 
     @staticmethod
     def _node_internal_ip(node: dict[str, Any]) -> str:

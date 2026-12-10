@@ -26,7 +26,7 @@ else if(url==='/api/v1/diagnostics/profiles')data={image_configured:true,profile
 else if(url==='/api/v1/jobs'&&opt.method==='POST'){const b=JSON.parse(opt.body);data={id:'test-id',action:b.action,state:'QUEUED',requested_at:100,payload:b};jobs.unshift(data);}
 else if(url==='/api/v1/jobs')data={items:jobs};
 else if(url==='/api/v1/rdma/config'){Object.assign(env.rdma,JSON.parse(opt.body));data={saved:true};}
-else if(url==='/api/v1/operations/events')data={items:[{object:'pod',namespace:'rdma-workloads',reason:'FailedScheduling',message:'A free claim is needed.',count:1}]};
+else if(url==='/api/v1/operations/events')data={items:[{object:'pod',namespace:'hpc-workloads',reason:'FailedScheduling',message:'A free claim is needed.',count:1}]};
 else if(url==='/api/v1/preflight')data={blocking:0,checks:[{name:'Hosts',status:'pass',detail:'Current'}]};
 else throw new Error('Unexpected API '+url);
 return {ok:true,status:200,json:async()=>data};};
@@ -38,9 +38,9 @@ const futureSection=w.document.createElement('section');futureSection.id='future
 w.document.querySelector('main').append(futureSection);w.testArrange();
 assert.equal(w.document.querySelector('.sidebar nav').lastElementChild.getAttribute('href'),'#maintenance');
 assert.equal([...w.document.querySelectorAll('main > section')].at(-1).id,'maintenance');
-assert.equal(w.document.querySelector('.sidebar nav').lastElementChild.querySelector('span').textContent,'06');
+assert.equal(w.document.querySelector('.sidebar nav').lastElementChild.querySelector('span').textContent,'07');
 futureLink.remove();futureSection.remove();w.testArrange();
-assert.equal(w.document.querySelector('.sidebar nav').lastElementChild.querySelector('span').textContent,'05');
+assert.equal(w.document.querySelector('.sidebar nav').lastElementChild.querySelector('span').textContent,'06');
 const oldResult=w.testRenderJob({action:'rdma_validation',state:'SUCCEEDED',requested_at:100,result:{status:'passed',average_gbps:97.99}});
 assert.match(oldResult,/Bandwidth-only result/);assert.match(oldResult,/Run RDMA validation to measure both/);
 assert(elProfileOptions());
@@ -164,6 +164,21 @@ click('#refresh');await tick();assert.match(el('#replacement-operation').textCon
 click('#resume-replacement');assert.match(el('#confirm-title').textContent,/Resume replacement/);click('#cancel-confirm');
 assert.equal(el('[data-action="rdma_validation"]').disabled,true);
 assert.doesNotMatch(w.testRenderJob({action:'replacement_run',state:'SUCCEEDED',requested_at:100,result:{status:'pending',replacement:env.replacement}}),/Operation completed/);
+// A passed preview for a worker must not obscure a stopped preparation, even when inspecting a different worker.
+const replId=env.replacement.id;
+Object.assign(env.replacement,{phase:'REVIEW_REQUIRED',submission:'NOT_SENT',work_request_id:'',node_name:'worker-10',
+  error:'Admission denial not proven.',guard_checks:{checks:{'Pod binding':{status:'unverified',detail:'missing permission'}}}});
+jobs.unshift({id:'preview-for-ten',action:'replacement_preview',state:'SUCCEEDED',requested_at:Date.now()/1000,
+  payload:{node_name:'worker-10'},result:{id:replId,eligible:true,status:'passed',created_at:Date.now()/1000}});
+click('#refresh');await tick();click('.inspect-node');await tick();
+assert.match(el('#replacement-preview').textContent,/No OCI request was sent/);
+assert.match(el('#replacement-operation').textContent,/Pod binding: missing permission/);
+assert.equal(el('[data-result="replacement_preview"]').hidden,true);
+assert.equal(el('#resume-replacement'),null);assert.equal(el('#run-replacement'),null);
+click('#view-replacement-record');await tick();assert.equal(el('#node-dialog').open,false);
+click('#close-replacement');assert.match(el('#confirm-label').textContent,/CLOSE test-hpc/);click('#cancel-confirm');
+env.replacement.phase='CLOSED';click('#refresh');await tick();click('.inspect-node');await tick();
+assert.match(el('#replacement-preview').textContent,/preview has been used/);assert.equal(el('#run-replacement'),null);click('#close-node');
 env.replacement=null;env.mode='demo';
 // Empty worker pools remain navigable and never appear RDMA-ready.
 jobs.length=0;capacity.operation=null;env.nodes=[];env.driver_ready=false;

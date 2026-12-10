@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 import uuid
 
-DB_PATH = Path(os.environ.get("HPC_CONTROL_DB", "/var/lib/oke-rdma-control/control.db"))
+DB_PATH = Path(os.environ.get("HPC_CONTROL_DB", "/var/lib/oke-hpc-control/control.db"))
 
 
 def _connect() -> sqlite3.Connection:

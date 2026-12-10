@@ -1,0 +1,67 @@
+# Set the baseline/dual-engine image, node architecture, namespace, claim and
+# registry pull secret for this cluster. Use an image with /opt/model shards.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  generateName: oke-hpc-seed-model-
+  namespace: hpc-workloads
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      nodeSelector:
+        kubernetes.io/arch: amd64
+      imagePullSecrets:
+      - name: ocir-pull
+      containers:
+      - name: seed
+        image: REPLACE_WITH_BASELINE_OR_DUAL_ENGINE_IMAGE_AT_DIGEST
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 65532
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: [ALL]
+        command: [python3, -c]
+        args:
+        - |
+          import hashlib, json, os, shutil, tempfile
+          from pathlib import Path
+
+          profile = next(p for p in (Path('/opt/oke-inference/profile.json'), Path('/recipe/profile.json')) if p.is_file())
+          data = json.loads(profile.read_text())
+          parent = Path('/shared/models') / data['model_revision']
+          parent.mkdir(parents=True, exist_ok=True)
+          target = parent / data['quantization']
+          def verify(path, expected):
+              with path.open('rb') as stream:
+                  digest = hashlib.sha256()
+                  for part in iter(lambda: stream.read(1024*1024), b''):
+                      digest.update(part)
+              if digest.hexdigest() != expected:
+                  raise ValueError('Model checksum mismatch: ' + path.name)
+          if target.exists():
+              for name, expected in data['shards'].items():
+                  verify(target/name, expected)
+          else:
+              temp = Path(tempfile.mkdtemp(dir=parent))
+              try:
+                  for name, expected in data['shards'].items():
+                      shutil.copyfile(Path('/opt/model')/name, temp/name)
+                      verify(temp/name, expected)
+                      (temp/name).chmod(0o644)
+                  temp.chmod(0o755)
+                  os.rename(temp, target)
+              finally:
+                  if temp.exists():
+                      shutil.rmtree(temp)
+          print('Verified', target, flush=True)
+        volumeMounts:
+        - name: shared
+          mountPath: /shared
+      volumes:
+      - name: shared
+        persistentVolumeClaim:
+          claimName: hpc-fss

@@ -1,0 +1,24 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: oke-hpc-fss-reader
+  namespace: hpc-workloads
+rules:
+- apiGroups: [""]
+  resources: [persistentvolumeclaims]
+  resourceNames: [hpc-fss]
+  verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: oke-hpc-fss-reader
+  namespace: hpc-workloads
+subjects:
+- kind: Group
+  name: REPLACE_WITH_OPERATOR_DYNAMIC_GROUP_OCID
+  apiGroup: rbac.authorization.k8s.io
+roleRef:
+  kind: Role
+  name: oke-hpc-fss-reader
+  apiGroup: rbac.authorization.k8s.io

@@ -25,7 +25,7 @@ def values(s: Settings) -> dict:
     }
 
 
-def workload(s: Settings, name: str, *, node: str = "", validation: bool = False) -> list[dict]:
+def workload(s: Settings, name: str, *, node: str = "", validation: bool = False, shared_pvc: str = "", writable: bool = False) -> list[dict]:
     # Parent IP readiness is also checked immediately before creating validation claims.
     expression = ('device.driver == "dra.net" && has(device.attributes["dra.net"].ifName)'
                   ' && device.attributes["dra.net"].ifName == ' + json.dumps(s.rdma_pf_name) +
@@ -58,6 +58,9 @@ def workload(s: Settings, name: str, *, node: str = "", validation: bool = False
                           "limits": {"memory": "512Mi"}, "claims": [{"name": "rdma"}]},
         }],
     }
+    if shared_pvc:
+        spec['volumes'] = [{'name':'shared', 'persistentVolumeClaim':{'claimName':shared_pvc, 'readOnly':not writable}}]
+        spec['containers'][0]['volumeMounts'] = [{'name':'shared', 'mountPath':'/mnt/shared', 'readOnly':not writable}]
     if s.rdma_image_pull_secret:
         spec["imagePullSecrets"] = [{"name": s.rdma_image_pull_secret}]
     if node:

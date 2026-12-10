@@ -1,1 +1,1 @@
-"""OKE RDMA Control Center."""
+"""OKE HPC Control Center."""

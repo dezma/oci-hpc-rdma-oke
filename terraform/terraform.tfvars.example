@@ -2,18 +2,37 @@ tenancy_ocid        = "ocid1.tenancy.oc1..example"
 compartment_ocid    = "ocid1.compartment.oc1..example"
 region              = "eu-frankfurt-1"
 availability_domain = "AbCd:EU-FRANKFURT-1-AD-1"
-name_prefix         = "oke-rdma"
+name_prefix         = "oke-hpc"
 
 # The quickstart derives the Kubernetes minor, Ubuntu OKE repository and compatible
 # Oracle Ubuntu node package from this full OKE patch plus ubuntu_release.
 kubernetes_version = "v1.36.4"
 ubuntu_release      = "ubuntu-noble"
 
-# Paste the OCID of the approved Ubuntu HPC custom image. Resource Manager intentionally
-# uses a plain string field so the image does not have to appear in the platform-image picker.
-hpc_custom_image_ocid = "ocid1.image.oc1.eu-frankfurt-1.example"
-node_shape             = "BM.Optimized3.36"
-node_count             = 2
+# Start with one standard workload VM. The stack selects its compatible OKE image.
+worker_profile        = "Non-RDMA"
+node_shape            = "VM.Standard.E5.Flex"
+primary_ocpus         = 16
+primary_memory_in_gbs = 128
+node_count            = 1
+hpc_custom_image_ocid = ""
+# For paired TCP and RDMA trials choose worker_profile = "RDMA", a supported
+# bare-metal shape, two workers and the approved regional Ubuntu HPC image OCID.
+# Example: keep the primary pool and add two independent shape trials in one plan.
+# The ORM exposes the same values as separate fields.
+# workload_pool_count = 3
+# pool_02_name        = "inference-x86"
+# pool_02_network     = "Non-RDMA"
+# pool_02_shape       = "VM.Standard.E6.Ax.Flex"
+# pool_02_ocpus       = 10
+# pool_02_memory_in_gbs = 32
+# pool_02_workers     = 1
+# pool_03_name        = "inference-arm"
+# pool_03_network     = "Non-RDMA"
+# pool_03_shape       = "VM.Standard.A4.Ax.Flex"
+# pool_03_ocpus       = 5
+# pool_03_memory_in_gbs = 32
+# pool_03_workers     = 1
 
 # Restrict this to the workstation or corporate VPN that creates Bastion sessions.
 bastion_client_cidr = "203.0.113.10/32"
@@ -38,6 +57,21 @@ existing_operator_dynamic_group_ocid = ""
 create_operator_policy = true
 create_nodepool_compute_cluster_policy = true
 
+operator_boot_volume_gbs = 100
+
 # Pin a specific approved Oracle Linux 9 image compatible with operator_shape.
-# For existing environments, use the operator image recorded in Terraform state.
+# Keep an existing OL9 pin when resizing. Plan an operator OS migration separately.
 operator_image_ocid = "ocid1.image.oc1.eu-frankfurt-1.example"
+
+# Every cluster has non-RDMA management workers for services such as Kueue and MPI
+# Operator. These defaults also apply when RDMA node_count is zero.
+# operations_node_count  = 1
+# operations_shape       = "VM.Standard.E5.Flex"
+# operations_os_version  = "Oracle Linux 8" # or "Oracle Linux 9"; no image OCID needed
+
+# Optional shared storage. The default is Disabled.
+# shared_storage = "Create a new file system"
+# For an existing export choose "Use an existing export" and set:
+# fss_existing_file_system_id = "ocid1.filesystem.oc1.region.example"
+# fss_existing_mount_ip       = "192.0.2.20"
+# fss_existing_export_path    = "/benchmarks"

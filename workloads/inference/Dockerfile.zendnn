@@ -1,0 +1,30 @@
+FROM docker.io/library/ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391 AS base
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl python3 util-linux libgomp1 libomp5 libgfortran5 libnuma1 libstdc++6 && rm -rf /var/lib/apt/lists/*
+WORKDIR /recipe
+COPY fetch.py ./
+COPY profile-zendnn.json profile.json
+
+FROM base AS weights
+RUN python3 fetch.py model /opt/model
+
+FROM base AS builder
+RUN test "$(uname -m)" = x86_64 && apt-get update && apt-get install -y --no-install-recommends build-essential cmake git pkg-config gfortran libomp-dev libnuma-dev ninja-build autoconf automake libtool patch unzip xz-utils perl file && rm -rf /var/lib/apt/lists/*
+RUN python3 fetch.py source /src
+COPY build-zendnn.sh mark-zendnn.py ./
+ARG BUILD_JOBS=2
+RUN bash build-zendnn.sh
+
+FROM base AS runtime-base
+COPY --from=builder /export /opt/engines
+RUN set -eu; for name in ggml zendnn; do dir="/opt/engines/$name"; LD_LIBRARY_PATH="$dir/lib" ldd "$dir/llama-server" > /tmp/linked; cat /tmp/linked; if grep -q 'not found' /tmp/linked; then exit 1; fi; if [ "$name" = zendnn ]; then grep -q 'libzendnnl.so' /tmp/linked; fi; done
+COPY agent.py ./
+USER 1000:1000
+CMD ["sleep", "infinity"]
+
+FROM runtime-base AS runtime-only
+ARG RUNTIME_PROFILE=profile-zendnn.json
+COPY ${RUNTIME_PROFILE} /recipe/profile.json
+
+FROM runtime-base AS bundled
+COPY --from=weights /opt/model /opt/model

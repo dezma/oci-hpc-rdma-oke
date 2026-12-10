@@ -1,3 +1,13 @@
+variable "worker_profile" {
+  type        = string
+  default     = "RDMA"
+  description = "Primary worker network and processor. Choose at stack creation; add new pools instead of converting live workers."
+  validation {
+    condition     = contains(["RDMA", "Non-RDMA", "AMD E6 Acceleron", "Arm A4 Acceleron", "Intel Standard4 Acceleron", "Other CPU bare metal (TCP)"], var.worker_profile)
+    error_message = "Choose a supported worker profile."
+  }
+}
+
 variable "tenancy_ocid" {
   description = "OCI tenancy OCID. Used for the operator dynamic group."
   type        = string
@@ -13,6 +23,16 @@ variable "region" {
   type        = string
 }
 
+variable "workload_namespace" {
+  type        = string
+  default     = "hpc-workloads"
+  description = "Namespace for CPU and RDMA benchmark pods. Keep the existing value when updating a stack."
+  validation {
+    condition     = contains(["hpc-workloads", "rdma-workloads"], var.workload_namespace)
+    error_message = "Use hpc-workloads for new stacks; choose rdma-workloads to keep an existing workspace."
+  }
+}
+
 variable "availability_domain" {
   description = "Availability domain containing the Compute Cluster and RDMA managed node pool."
   type        = string
@@ -21,7 +41,7 @@ variable "availability_domain" {
 variable "name_prefix" {
   description = "Short prefix used for names and tags."
   type        = string
-  default     = "oke-rdma"
+  default     = "oke-hpc"
 
   validation {
     condition     = can(regex("^[a-z][a-z0-9-]{2,23}$", var.name_prefix))
@@ -60,20 +80,53 @@ variable "hpc_custom_image_ocid" {
   description = "OCID of the approved Ubuntu HPC custom image used directly by the managed RDMA node pool. It must contain the compatible RDMA/OFED stack and Oracle Cloud Agent."
   type        = string
 
+  default = ""
   validation {
-    condition     = can(regex("^ocid1\\.image\\.", var.hpc_custom_image_ocid))
+    condition     = var.hpc_custom_image_ocid == "" || can(regex("^ocid1\\.image\\.", var.hpc_custom_image_ocid))
     error_message = "hpc_custom_image_ocid must be an OCI image OCID beginning with ocid1.image."
   }
 }
 
 variable "node_shape" {
-  description = "RDMA and Compute Cluster capable bare-metal CPU shape."
+  description = "Primary worker shape: a CPU VM or bare-metal for Non-RDMA, a supported CPU Compute Cluster shape for RDMA."
   type        = string
   default     = "BM.Optimized3.36"
 }
 
+variable "primary_ocpus" {
+  type        = number
+  default     = null
+  description = "OCPUs per worker, required for a Flex VM in pool 1."
+}
+
+variable "primary_memory_in_gbs" {
+  type        = number
+  default     = null
+  description = "Total RAM in GB per worker, required for a Flex VM in pool 1."
+}
+
+variable "primary_manual_shape" {
+  type        = bool
+  default     = false
+  nullable    = false
+  description = "Enter the primary shape directly instead of using the Console shape list."
+}
+
+variable "primary_shape_name" {
+  type        = string
+  default     = ""
+  nullable    = false
+  description = "Exact shape for the first workload pool when manual entry is selected."
+}
+
+variable "show_legacy_fabric_settings" {
+  type        = bool
+  default     = false
+  description = "Show the shared RDMA fields in the Console for RDMA pools supplied in the advanced JSON field. This switch does not enable RDMA."
+}
+
 variable "node_count" {
-  description = "Number of managed RDMA workers (0–64). Default two; cross-node validation requires two ready workers."
+  description = "Number of workers in workload pool 1 (0–64). A cross-node test requires at least two ready workers in the same pool."
   type        = number
   default     = 2
 
@@ -140,8 +193,14 @@ variable "operator_shape_memory_gbs" {
 }
 
 variable "operator_boot_volume_gbs" {
-  type    = number
-  default = 60
+  description = "Operator boot disk for the tools, image builds and local results."
+  type        = number
+  default     = 100
+
+  validation {
+    condition     = var.operator_boot_volume_gbs >= 50 && floor(var.operator_boot_volume_gbs) == var.operator_boot_volume_gbs
+    error_message = "Enter a whole number of GiB, at least 50. The recommended starting size for image builds is 100."
+  }
 }
 
 variable "operator_image_ocid" {
@@ -214,7 +273,7 @@ variable "services_cidr" {
 variable "freeform_tags" {
   type = map(string)
   default = {
-    project    = "oci-oke-rdma-quickstart"
+    project    = "oci-oke-hpc-quickstart"
     managed-by = "resource-manager"
   }
 }
@@ -264,7 +323,7 @@ variable "create_capacity_tenancy_policy" {
 variable "create_operator_policy" {
   type        = bool
   default     = true
-  description = "Create the baseline operator policy for OKE, node inspection and payload download. Disable only when the resource/access is supplied externally. Disabling an already managed resource plans its deletion."
+  description = "Create the baseline operator policy for OKE, node inspection, payload download, and listing/creating project OCIR repositories. Disable only when the resource/access is supplied externally. Disabling an already managed resource plans its deletion."
 }
 
 variable "create_nodepool_compute_cluster_policy" {
@@ -286,5 +345,15 @@ variable "existing_operator_dynamic_group_ocid" {
   validation {
     condition     = var.existing_operator_dynamic_group_ocid == "" || can(regex("^ocid1[.]dynamicgroup[.][A-Za-z0-9._-]+$", var.existing_operator_dynamic_group_ocid))
     error_message = "Enter a dynamic-group OCID starting with ocid1.dynamicgroup."
+  }
+}
+
+variable "other_cpu_arch" {
+  type        = string
+  default     = "X86_64"
+  description = "Instruction set for Other CPU bare metal. Presets set it automatically."
+  validation {
+    condition     = contains(["X86_64", "AARCH64"], var.other_cpu_arch)
+    error_message = "Choose X86_64 or AARCH64."
   }
 }

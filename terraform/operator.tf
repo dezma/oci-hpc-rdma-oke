@@ -9,6 +9,10 @@ resource "terraform_data" "operator_bootstrap" {
     payload    = local.operator_payload_sha256
     cluster    = oci_containerengine_cluster.this.id
   }
+  # Release payloads are installed in place. Rebuild only for a new generation or cluster.
+  lifecycle {
+    ignore_changes = [input["payload"]]
+  }
 }
 
 resource "oci_bastion_bastion" "operator" {
@@ -58,21 +62,25 @@ resource "oci_core_instance" "operator" {
     }
   }
 
-  metadata = {
+  metadata = merge({
     user_data = base64encode(templatefile("${path.module}/operator/cloud-init.sh.tftpl", {
+      operator_boot_volume_gbs            = var.operator_boot_volume_gbs
       region                              = var.region
       tenancy_id                          = var.tenancy_ocid
       compartment_id                      = var.compartment_ocid
+      workload_namespace                  = var.workload_namespace
       cluster_id                          = oci_containerengine_cluster.this.id
       cluster_name                        = oci_containerengine_cluster.this.name
-      node_pool_id                        = oci_containerengine_node_pool.rdma.id
-      compute_cluster_id                  = oci_core_compute_cluster.rdma.id
-      capacity_stack_ocid                 = var.capacity_stack_ocid
+      fabric_enabled                      = local.rdma_enabled || length(local.extra_fabric) > 0
+      node_pool_id                        = local.rdma_enabled ? oci_containerengine_node_pool.rdma.id : ""
+      compute_cluster_id                  = try(oci_core_compute_cluster.rdma[0].id, "")
+      owning_stack_ocid                   = var.capacity_stack_ocid
+      capacity_stack_ocid                 = local.rdma_enabled ? var.capacity_stack_ocid : ""
       environment_name                    = var.name_prefix
       object_namespace                    = data.oci_objectstorage_namespace.this.namespace
       artifact_bucket                     = oci_objectstorage_bucket.artifacts.name
       artifact_object                     = oci_objectstorage_object.operator_payload.object
-      artifact_sha256                     = local.operator_payload_sha256
+      artifact_sha256                     = oci_objectstorage_object.operator_payload.metadata["sha256"]
       kubernetes_version                  = var.kubernetes_version
       kubernetes_minor                    = local.kubernetes_minor
       ubuntu_release                      = var.ubuntu_release
@@ -88,9 +96,10 @@ resource "oci_core_instance" "operator" {
       worker_subnet_cidr                  = var.worker_subnet_cidr
       bastion_private_endpoint_ip         = oci_bastion_bastion.operator.private_endpoint_ip_address
     }))
-  }
+  }, local.fss_metadata)
 
   lifecycle {
+    ignore_changes       = [metadata["user_data"]]
     replace_triggered_by = [terraform_data.operator_bootstrap]
   }
 }

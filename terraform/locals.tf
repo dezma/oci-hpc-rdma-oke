@@ -7,8 +7,8 @@ data "oci_containerengine_cluster_option" "all" {
 data "oci_core_shapes" "rdma_candidate" {
   compartment_id      = var.compartment_ocid
   availability_domain = var.availability_domain
-  image_id            = var.hpc_custom_image_ocid
-  shape               = var.node_shape
+  image_id            = local.primary_image != "" ? local.primary_image : null
+  shape               = local.primary_shape
 }
 
 data "oci_objectstorage_namespace" "this" {
@@ -17,6 +17,16 @@ data "oci_objectstorage_namespace" "this" {
 
 
 locals {
+  rdma_enabled = var.worker_profile == "RDMA"
+  standard_shapes = {
+    "AMD E6 Acceleron"          = "BM.Standard.E6.Ax.192"
+    "Arm A4 Acceleron"          = "BM.Standard.A4.Ax.48"
+    "Intel Standard4 Acceleron" = "BM.Standard4.Ax.120"
+  }
+  primary_shape = var.primary_manual_shape ? trimspace(var.primary_shape_name) : lookup(local.standard_shapes, var.worker_profile, var.node_shape)
+  # A hidden image value from a previous choice must never select the boot image for Non-RDMA.
+  primary_legacy_pin = !local.rdma_enabled && var.worker_profile != "Non-RDMA" && var.hpc_custom_image_ocid != ""
+  primary_auto_image = !local.rdma_enabled && !local.primary_legacy_pin
   tags = merge(var.freeform_tags, {
     environment = var.name_prefix
   })
@@ -43,18 +53,19 @@ locals {
   }
   oke_node_package = lookup(local.ubuntu_oke_node_packages, local.kubernetes_minor, "")
 
-  operator_image_id = var.operator_image_ocid
+  operator_image_id = data.oci_core_image.operator_pinned.id
 
   ubuntu_repo_url = "https://objectstorage.us-sanjose-1.oraclecloud.com/n/odx-oke/b/okn-repositories/o/prod/${var.ubuntu_release}/kubernetes-${local.kubernetes_minor} stable main"
 
+  standard_worker_user_data = filebase64("${path.module}/operator/managed-oracle-worker.sh.tftpl")
   managed_node_cloud_init = templatefile("${path.module}/operator/managed-ubuntu-hpc.yaml.tftpl", {
     oke_repo_url     = local.ubuntu_repo_url
     oke_node_package = local.oke_node_package
   })
 
-  operator_payload_path   = "${path.module}/operator/payload/oke-rdma-control.tar.gz"
+  operator_payload_path   = "${path.module}/operator/payload/oke-hpc-control.tar.gz"
   operator_payload_sha256 = filesha256(local.operator_payload_path)
-  operator_payload_name   = "releases/oke-rdma-control-${local.operator_payload_sha256}.tar.gz"
+  operator_payload_name   = "releases/oke-hpc-control-${local.operator_payload_sha256}.tar.gz"
 
   operator_cluster_verb = var.operator_kubernetes_access_mode == "iam_admin" ? "manage" : "use"
 }
@@ -69,6 +80,29 @@ resource "terraform_data" "preflight" {
 
   lifecycle {
     precondition {
+      condition = length(local.active_console_rows) == length(local.console_groups) && (
+        length(setintersection(keys(local.console_groups), keys(local.legacy_pools))) == 0
+      ) && length(local.active_console_rows) + length(local.legacy_pools) <= 15
+      error_message = "Use a unique name per node pool, including pools kept in the advanced field. The cluster accepts 16 workload pools including the primary."
+    }
+    precondition {
+      condition = alltrue([for p in local.active_console_rows :
+        can(regex("^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$", p.name)) &&
+        !contains(["primary", "rdma", "standard", "operations"], p.name) &&
+        can(regex(local.cpu_shape_pattern, p.shape)) && !endswith(p.shape, ".Micro") &&
+        contains(["RDMA", "Non-RDMA"], p.type) && (p.type != "RDMA" || startswith(p.shape, "BM.")) &&
+        p.workers >= 0 && p.workers <= 64 && floor(p.workers) == p.workers &&
+        (p.ad == "" || can(regex("^[A-Za-z0-9:-]+$", p.ad))) &&
+        (p.type != "RDMA" || can(regex("^ocid1[.]image[.][A-Za-z0-9.-]+$", p.image_ocid)))
+      ])
+      error_message = "Complete each visible pool: choose a unique lowercase name, CPU shape and 0–64 workers. For a Standard or Optimized VM choose Non-RDMA. RDMA requires a supported bare-metal shape and pinned HPC image OCID. The names primary, rdma, standard and operations are reserved."
+    }
+    # Primary pool checks follow the numbered additional pool checks.
+    precondition {
+      condition     = can(regex(local.cpu_shape_pattern, local.primary_shape)) && !endswith(local.primary_shape, ".Micro") && (!local.rdma_enabled || startswith(local.primary_shape, "BM."))
+      error_message = "Pool 1: choose Non-RDMA for a Standard or Optimized CPU VM. RDMA requires a supported bare-metal shape."
+    }
+    precondition {
       condition     = var.create_operator_dynamic_group ? var.existing_operator_dynamic_group_ocid == "" : var.existing_operator_dynamic_group_ocid != ""
       error_message = "Create the operator dynamic group with an empty existing OCID, or disable creation and supply its existing dynamic-group OCID."
     }
@@ -79,12 +113,12 @@ resource "terraform_data" "preflight" {
     }
 
     precondition {
-      condition     = tonumber(local.kubernetes_version_parts[0]) == 1 && tonumber(local.kubernetes_version_parts[1]) >= 34
+      condition     = !(local.rdma_enabled || length(local.extra_fabric) > 0) || (tonumber(local.kubernetes_version_parts[0]) == 1 && tonumber(local.kubernetes_version_parts[1]) >= 34)
       error_message = "Dranet requires Kubernetes 1.34 or later with the stable resource.k8s.io/v1 DRA APIs."
     }
 
     precondition {
-      condition     = local.oke_node_package != ""
+      condition     = !(local.rdma_enabled || length(local.extra_fabric) > 0) || local.oke_node_package != ""
       error_message = "No Ubuntu OKE node package is mapped for Kubernetes ${local.kubernetes_minor}. Review Oracle's Ubuntu Node Package Compatibility matrix and update the quickstart compatibility map before deploying."
     }
 
@@ -95,17 +129,17 @@ resource "terraform_data" "preflight" {
 
     precondition {
       condition     = length(data.oci_core_shapes.rdma_candidate.shapes) == 1
-      error_message = "The selected CPU RDMA shape is not available in the chosen AD with the supplied custom image. Verify shape/image/AD compatibility and the custom image OCID."
+      error_message = "The Compute catalog did not return this shape for the selected AD and pinned worker image."
     }
 
     precondition {
-      condition     = length(data.oci_core_shapes.rdma_candidate.shapes) == 1 ? try(data.oci_core_shapes.rdma_candidate.shapes[0].rdma_ports, 0) > 0 : false
-      error_message = "The selected node shape does not expose RDMA ports according to the live OCI shape catalog."
+      condition     = !local.rdma_enabled || (var.hpc_custom_image_ocid != "" && contains(local.oke_fabric_shapes, local.primary_shape) && try(data.oci_core_shapes.rdma_candidate.shapes[0].rdma_ports > 0, false))
+      error_message = "RDMA requires a pinned HPC image, a Compute Cluster supported CPU shape, and RDMA ports in this AD."
     }
 
     precondition {
-      condition     = length(data.oci_core_shapes.rdma_candidate.shapes) == 1 ? try(data.oci_core_shapes.rdma_candidate.shapes[0].gpus, 0) == 0 : false
-      error_message = "This quickstart is intentionally CPU-RDMA focused; select an RDMA-capable shape without GPUs."
+      condition     = try(data.oci_core_shapes.rdma_candidate.shapes[0].gpus == 0, false)
+      error_message = "Select a CPU-only workload shape compatible with the worker image in this AD."
     }
 
     precondition {

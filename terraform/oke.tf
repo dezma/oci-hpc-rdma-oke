@@ -1,4 +1,18 @@
+moved {
+  from = oci_core_compute_cluster.rdma
+  to   = oci_core_compute_cluster.rdma[0]
+}
+
+data "oci_containerengine_node_pool_option" "standard" {
+  count                          = local.primary_legacy_pin ? 1 : 0
+  node_pool_option_id            = oci_containerengine_cluster.this.id
+  node_pool_os_arch              = local.primary_shape == "BM.Standard.A4.Ax.48" ? "AARCH64" : (contains(["BM.Standard.E6.Ax.192", "BM.Standard4.Ax.120"], local.primary_shape) ? "X86_64" : var.other_cpu_arch)
+  should_list_all_patch_versions = true
+  node_pool_k8s_version          = var.kubernetes_version
+}
+
 resource "oci_core_compute_cluster" "rdma" {
+  count               = local.rdma_enabled ? 1 : 0
   availability_domain = var.availability_domain
   compartment_id      = var.compartment_ocid
   display_name        = "${var.name_prefix}-compute-cluster"
@@ -6,13 +20,13 @@ resource "oci_core_compute_cluster" "rdma" {
 }
 
 resource "oci_identity_policy" "nodepool_compute_cluster" {
-  count          = var.create_nodepool_compute_cluster_policy ? 1 : 0
+  count          = (local.rdma_enabled || length(local.extra_fabric) > 0) && var.create_nodepool_compute_cluster_policy ? 1 : 0
   compartment_id = var.compartment_ocid
   name           = "${var.name_prefix}-nodepool-compute-cluster"
   description    = "Allow this OKE managed node pool resource principal to launch workers into its OCI Compute Cluster."
   freeform_tags  = local.tags
 
-  statements = local.nodepool_compute_cluster_statements
+  statements = concat(local.nodepool_compute_cluster_statements, values(local.extra_fabric_grants))
 }
 
 resource "oci_containerengine_cluster" "this" {
@@ -52,23 +66,31 @@ resource "oci_containerengine_cluster" "this" {
 }
 
 resource "oci_containerengine_node_pool" "rdma" {
-  depends_on = [oci_identity_policy.nodepool_compute_cluster]
+  depends_on = [oci_identity_policy.nodepool_compute_cluster, data.oci_core_shapes.workload_flex_limits]
 
   cluster_id         = oci_containerengine_cluster.this.id
   compartment_id     = var.compartment_ocid
   kubernetes_version = var.kubernetes_version
-  name               = "${var.name_prefix}-rdma"
-  node_shape         = var.node_shape
+  name               = local.rdma_enabled ? "${var.name_prefix}-rdma" : "${var.name_prefix}-standard"
+  node_shape         = local.primary_shape
   freeform_tags      = local.tags
+
+  dynamic "node_shape_config" {
+    for_each = lookup(local.workload_flex, "primary", null)[*]
+    content {
+      ocpus         = node_shape_config.value.ocpus
+      memory_in_gbs = node_shape_config.value.memory_in_gbs
+    }
+  }
 
   node_source_details {
     source_type             = "IMAGE"
-    image_id                = var.hpc_custom_image_ocid
+    image_id                = local.primary_image
     boot_volume_size_in_gbs = var.node_boot_volume_gbs
   }
 
   node_metadata = {
-    user_data = base64encode(local.managed_node_cloud_init)
+    user_data = local.rdma_enabled ? base64encode(local.managed_node_cloud_init) : local.standard_worker_user_data
   }
 
   # Optional break-glass access only. Existing nodes receive an updated key only
@@ -77,7 +99,7 @@ resource "oci_containerengine_node_pool" "rdma" {
 
   node_config_details {
     size               = var.node_count
-    compute_cluster_id = oci_core_compute_cluster.rdma.id
+    compute_cluster_id = try(oci_core_compute_cluster.rdma[0].id, null)
     nsg_ids            = [oci_core_network_security_group.oke_internal.id]
 
     placement_configs {
@@ -94,14 +116,39 @@ resource "oci_containerengine_node_pool" "rdma" {
     }
   }
 
-  initial_node_labels {
-    key   = "oci-rdma"
-    value = "true"
+  dynamic "initial_node_labels" {
+    for_each = local.rdma_enabled ? [1] : []
+    content {
+      key   = "oci-rdma"
+      value = "true"
+    }
   }
 
-  initial_node_labels {
-    key   = "oke-rdma-mode"
-    value = "dranet"
+  dynamic "initial_node_labels" {
+    for_each = local.rdma_enabled ? [1] : []
+    content {
+      key   = "oke-rdma-mode"
+      value = "dranet"
+    }
+  }
+
+  dynamic "initial_node_labels" {
+    for_each = local.rdma_enabled ? {} : { "hpc.oke.dev/network" = "standard", "hpc.oke.dev/pool" = "${var.name_prefix}-standard" }
+    content {
+      key   = initial_node_labels.key
+      value = initial_node_labels.value
+    }
+  }
+
+  lifecycle {
+    precondition {
+      condition     = local.rdma_enabled ? contains(data.oci_containerengine_node_pool_option.fabric[0].shapes, local.primary_shape) : (local.primary_auto_image ? local.cluster_compatible["primary"] : contains(data.oci_containerengine_node_pool_option.standard[0].shapes, local.primary_shape))
+      error_message = "OKE does not offer the selected primary shape and image for this cluster/version."
+    }
+    precondition {
+      condition     = local.primary_legacy_pin ? contains([for source in data.oci_containerengine_node_pool_option.standard[0].sources : source.image_id if source.source_type == "IMAGE" && can(regex(local.image_pattern, source.source_name))], var.hpc_custom_image_ocid) : true
+      error_message = "This saved non-RDMA pool requires an Oracle Linux CPU OKE worker image for the exact cluster patch. Check the pinned image with provisioning/pool-options.py --images-only."
+    }
   }
 
   node_eviction_node_pool_settings {
@@ -123,7 +170,7 @@ resource "oci_containerengine_node_pool" "rdma" {
 }
 
 locals {
-  nodepool_compute_cluster_statements = [
-    "allow any-user to {COMPUTE_CLUSTER_LAUNCH_INSTANCE} in compartment id ${var.compartment_ocid} where all {request.principal.type = 'nodepool', target.resource.id = '${oci_core_compute_cluster.rdma.id}'}"
-  ]
+  nodepool_compute_cluster_statements = local.rdma_enabled ? [
+    "allow any-user to {COMPUTE_CLUSTER_LAUNCH_INSTANCE} in compartment id ${var.compartment_ocid} where all {request.principal.type = 'nodepool', target.resource.id = '${oci_core_compute_cluster.rdma[0].id}'}"
+  ] : []
 }

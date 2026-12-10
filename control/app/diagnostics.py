@@ -334,7 +334,7 @@ def validate_node_name(value: str) -> str:
 
 
 def report_dir() -> Path:
-    return Path(os.environ.get("HPC_CONTROL_REPORT_DIR", "/var/lib/oke-rdma-control/reports/node-diagnostics"))
+    return Path(os.environ.get("HPC_CONTROL_REPORT_DIR", "/var/lib/oke-hpc-control/reports/node-diagnostics"))
 
 
 def report_path(job_id: str, extension: str) -> Path:

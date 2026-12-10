@@ -207,9 +207,9 @@ def test_capacity_api_auth_strict_counts_and_confirmation():
     assert client.get('/api/v1/capacity').status_code==401
     assert client.get('/api/v1/capacity',headers=AUTH).json()['configured'] is False
     for count in [-1,65,3.5,True]:
-        assert client.post('/api/v1/jobs',headers=AUTH,json={'action':'capacity_plan','target_node_count':count,'confirmation':'oke-rdma-demo'}).status_code==422
-    assert client.post('/api/v1/jobs',headers=AUTH,json={'action':'capacity_apply','capacity_operation_id':'a'*64,'confirmation':'oke-rdma-demo'}).status_code==400
-    assert client.post('/api/v1/jobs',headers=AUTH,json={'action':'capacity_plan','confirmation':'oke-rdma-demo'}).status_code==422
+        assert client.post('/api/v1/jobs',headers=AUTH,json={'action':'capacity_plan','target_node_count':count,'confirmation':'oke-hpc-demo'}).status_code==422
+    assert client.post('/api/v1/jobs',headers=AUTH,json={'action':'capacity_apply','capacity_operation_id':'a'*64,'confirmation':'oke-hpc-demo'}).status_code==400
+    assert client.post('/api/v1/jobs',headers=AUTH,json={'action':'capacity_plan','confirmation':'oke-hpc-demo'}).status_code==422
 
 
 def test_real_sdk_models_pin_apply_to_the_reviewed_plan(monkeypatch):
@@ -334,7 +334,7 @@ def test_connection_errors_identify_the_actual_field(cap,monkeypatch):
     with pytest.raises(ActionError) as error:cap.connect(SID)
     assert error.value.detail['field']=='stack_id'
     assert error.value.detail['code']=='stack_ownership'
-    response=client.put('/api/v1/capacity/connection',headers=AUTH,json={'stack_id':'invalid','confirmation':'oke-rdma-demo'})
+    response=client.put('/api/v1/capacity/connection',headers=AUTH,json={'stack_id':'invalid','confirmation':'oke-hpc-demo'})
     assert response.status_code==422
     assert any(f['field']=='stack_id' for f in response.json()['detail']['fields'])
     response=client.put('/api/v1/capacity/connection',headers=AUTH,json={'stack_id':SID,'confirmation':'wrong'})
