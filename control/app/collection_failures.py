@@ -20,10 +20,10 @@ def finding(pod, events, error=''):
     if pull:
         if any(x in lower for x in ('unauthorized', 'authentication required', 'incorrect username or password', 'status code: 401')):
             code, message = 'registry_authentication_failed', 'Registry authentication failed: the diagnostic image could not be pulled. RDMA was not tested.'
-            action = 'Check the registry hostname, full namespace/[domain/]username and OCI auth token. Create or update ocir-pull in oke-rdma-diagnostics and rdma-workloads, save its name in Setup & validation, then rerun. Secret creation alone does not verify login.'
+            action = 'Check the registry hostname, full namespace/[domain/]username and OCI auth token. Create or update ocir-pull in oke-rdma-diagnostics and the configured workload namespace, save its name in Setup & validation, then rerun. Secret creation alone does not verify login.'
         elif 'failedtoretrieveimagepullsecret' in lower:
             code, message = 'registry_secret_unavailable', 'The diagnostic image pull secret could not be retrieved.'
-            action = 'Check the configured pull-secret name and provision it in oke-rdma-diagnostics and rdma-workloads. Save the name in Setup & validation, then rerun.'
+            action = 'Check the configured pull-secret name and provision it in oke-rdma-diagnostics and the configured workload namespace. Save the name in Setup & validation, then rerun.'
         elif any(x in lower for x in ('forbidden', 'denied', 'status code: 403')):
             code, message = 'registry_access_denied', 'Registry access was denied while pulling the diagnostic image.'
             action = 'Check the registry identity, auth token and permission to read this repository. Rerun after correcting access.'

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import json
 import time
 import threading
@@ -12,10 +13,18 @@ from .jobs import execute
 
 def main() -> int:
     init_db()
+    next_storage_check = 0
     next_monitor = 0
     while True:
         job = claim_next()
         if not job:
+            if time.monotonic() >= next_storage_check:
+                from . import shared_storage
+                try:
+                    shared_storage.sync()
+                except Exception as exc:
+                    logging.warning("Shared storage binding pending: %s", exc)
+                next_storage_check = time.monotonic() + 60
             if time.time() >= next_monitor:
                 next_monitor = time.time()+30
                 try:

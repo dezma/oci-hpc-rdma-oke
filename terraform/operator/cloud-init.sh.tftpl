@@ -6,15 +6,16 @@ set -euo pipefail
 export PATH="/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin:$${PATH:-}"
 hash -r
 
-exec > >(tee -a /var/log/oke-rdma-control-bootstrap.log | logger -t oke-rdma-control -s 2>/dev/console) 2>&1
+exec > >(tee -a /var/log/oke-hpc-control-bootstrap.log | logger -t oke-hpc-control -s 2>/dev/console) 2>&1
 
-STATUS_DIR=/var/lib/oke-rdma-control
+STATUS_DIR=/var/lib/oke-hpc-control
 CURRENT_STAGE=bootstrap
-APP_DIR=/opt/oke-rdma-control
-BOOTSTRAP_DIR=/opt/oke-rdma-bootstrap
-ETC_DIR=/etc/oke-rdma-control
-KUBE_DIR=/etc/oke-rdma-control/kube
-PAYLOAD=/tmp/oke-rdma-control.tar.gz
+CURRENT_STATE=running
+APP_DIR=/opt/oke-hpc-control
+BOOTSTRAP_DIR=/opt/oke-hpc-bootstrap
+ETC_DIR=/etc/oke-hpc-control
+KUBE_DIR=/etc/oke-hpc-control/kube
+PAYLOAD=/tmp/oke-hpc-control.tar.gz
 OCI_BOOTSTRAP_BIN="$BOOTSTRAP_DIR/venv/bin/oci"
 
 mkdir -p "$STATUS_DIR" "$APP_DIR" "$BOOTSTRAP_DIR" "$ETC_DIR" "$KUBE_DIR"
@@ -24,6 +25,7 @@ write_status() {
   stage="$1"
   CURRENT_STAGE="$stage"
   state="$2"
+  CURRENT_STATE="$state"
   message="$3"
   python3 - "$stage" "$state" "$message" > "$STATUS_DIR/bootstrap-status.json" <<'PY'
 import datetime
@@ -41,14 +43,28 @@ PY
 
 on_exit() {
   rc=$?
-  if [ "$rc" -ne 0 ]; then
-    write_status "$CURRENT_STAGE" "failed" "Bootstrap failed; inspect /var/log/oke-rdma-control-bootstrap.log"
+  if [ "$rc" -ne 0 ] && [ "$CURRENT_STATE" != failed ]; then
+    write_status "$CURRENT_STAGE" "failed" "Bootstrap failed; inspect /var/log/oke-hpc-control-bootstrap.log"
   fi
 }
 trap on_exit EXIT
 
-write_status "packages" "running" "Installing pinned bootstrap tools"
-dnf -y install python3.11 python3.11-pip jq curl tar gzip ca-certificates firewalld
+write_status "packages" "running" "Installing operator tools and build prerequisites"
+dnf -y install python3.11 python3.11-pip jq curl tar gzip ca-certificates firewalld tmux podman skopeo git unzip zip openssh-clients util-linux oci-utils
+write_status "operator-storage" "running" "Checking that Oracle Linux can use the provisioned boot disk"
+install -d -o root -g root -m 0755 /var/lib/oke-hpc-builds
+# OCI-provided OL9 images can start with a root partition smaller than the boot disk.
+# Only Oracle's root-volume utility runs here; never repartition a worker or a data disk.
+/usr/libexec/oci-growfs -y || echo 'Check the filesystem sizes below; the root volume may already be fully grown.'
+df -hT / /var/tmp
+root_bytes=$(df -B1 --output=size / | tail -1)
+if (( root_bytes < ${operator_boot_volume_gbs} * 1024 * 1024 * 1024 * 3 / 4 )); then
+  echo 'The root filesystem is under 75% of the configured boot volume. Check lsblk, df -hT, and the oci-growfs bootstrap log before large builds.' > /var/lib/oke-hpc-builds/storage-warning
+else
+  rm -f /var/lib/oke-hpc-builds/storage-warning
+fi
+tmux -V
+podman --version
 systemctl enable --now firewalld
 
 # Install the bootstrap OCI CLI into a dedicated virtual environment and always
@@ -88,6 +104,7 @@ fi
 cat > "$ETC_DIR/config.json" <<'JSON'
 {
   "environment_name": "${environment_name}",
+  "workload_namespace": "${workload_namespace}",
   "region": "${region}",
   "tenancy_id": "${tenancy_id}",
   "compartment_id": "${compartment_id}",
@@ -95,8 +112,10 @@ cat > "$ETC_DIR/config.json" <<'JSON'
   "cluster_name": "${cluster_name}",
   "node_pool_id": "${node_pool_id}",
   "compute_cluster_id": "${compute_cluster_id}",
+  "owning_stack_ocid": "${owning_stack_ocid}",
+  "fabric_configured": ${fabric_enabled},
   "capacity_stack_ocid": "${capacity_stack_ocid}",
-  "kubeconfig": "/etc/oke-rdma-control/kube/config",
+  "kubeconfig": "/etc/oke-hpc-control/kube/config",
   "operator_kubernetes_access_mode": "${operator_kubernetes_access_mode}",
   "kubernetes_version": "${kubernetes_version}",
   "kubernetes_minor": "${kubernetes_minor}",
@@ -131,12 +150,12 @@ for attempt in $(seq 1 "$IDENTITY_MAX_ATTEMPTS"); do
       --namespace '${object_namespace}' \
       --bucket-name '${artifact_bucket}' \
       --name '${artifact_object}' \
-      --file "$PAYLOAD" >/tmp/oke-rdma-object-get.log 2>&1; then
+      --file "$PAYLOAD" >/tmp/oke-hpc-object-get.log 2>&1; then
     break
   fi
   if [ "$attempt" -eq "$IDENTITY_MAX_ATTEMPTS" ]; then
-    cat /tmp/oke-rdma-object-get.log >&2 || true
-    write_status "identity" "failed" "Instance-principal/Object Storage access did not become available; inspect /tmp/oke-rdma-object-get.log"
+    cat /tmp/oke-hpc-object-get.log >&2 || true
+    write_status "identity" "failed" "Instance-principal/Object Storage access did not become available; inspect /tmp/oke-hpc-object-get.log"
     exit 1
   fi
   sleep "$IDENTITY_RETRY_SECONDS"
@@ -152,9 +171,23 @@ write_status "application" "running" "Installing the immutable control-center pa
 rm -rf "$APP_DIR"/*
 tar -xzf "$PAYLOAD" -C "$APP_DIR"
 (cd "$APP_DIR" && sha256sum -c PAYLOAD-SHA256SUMS)
+write_status "workspace" "running" "Installing local guides, workload recipes and reconnectable image builds"
+install -o root -g root -m 0755 "$APP_DIR/project/control/bootstrap/operator_workspace.py" /usr/local/bin/oke-hpc
+install -o root -g root -m 0755 "$APP_DIR/project/control/bootstrap/local_api.py" /usr/local/bin/oke-hpc-api
+install -o root -g root -m 0644 "$APP_DIR/project/control/systemd/oke-hpc-image-build@.service" /etc/systemd/system/
+for recipe in rdma-tools science inference; do test -s "$APP_DIR/project/workloads/$recipe/Dockerfile"; done
+test -s "$APP_DIR/project/docs/OPERATOR-VM.md"
+test -s "$APP_DIR/project/provisioning/create-pull-secrets.py"
+for asset in provisioning/pool-options.py provisioning/build-native-image.sh workloads/inference/Dockerfile.portable workloads/standard-namespace.yaml README.md docs/UI.md; do
+  test -s "$APP_DIR/project/$asset"
+done
 # Fetch large runtime dependencies over NAT and verify them against the shipped locks.
 write_status "runtime-tools" "running" "Downloading and verifying the pinned Helm executable"
-bash "$APP_DIR/bootstrap/fetch-vendor.sh"
+if [[ "${fabric_enabled}" == "true" ]]; then
+  bash "$APP_DIR/bootstrap/fetch-vendor.sh"
+else
+  bash "$APP_DIR/bootstrap/fetch-vendor.sh" --helm-only
+fi
 install -m 0755 "$APP_DIR/vendor/helm" /usr/local/bin/helm
 /usr/local/bin/helm version --short
 write_status "runtime-python" "running" "Downloading and verifying pinned Python runtime wheels"
@@ -185,42 +218,55 @@ PATH="$APP_DIR/venv/bin:/usr/local/bin:/usr/bin:$PATH" \
   --overwrite
 chmod 0640 "$KUBE_DIR/config"
 
-cat > /etc/profile.d/oke-rdma-control.sh <<'PROFILE'
-export KUBECONFIG=/etc/oke-rdma-control/kube/config
-export PATH=/opt/oke-rdma-control/venv/bin:/usr/local/bin:/usr/bin:/usr/sbin:/bin:/sbin:$PATH
-PROFILE
-chmod 0644 /etc/profile.d/oke-rdma-control.sh
+# Restricted clusters receive this namespace from the reviewed administrator RBAC manifest.
+if [[ '${operator_kubernetes_access_mode}' == 'iam_admin' ]]; then
+  if ! (export KUBECONFIG="$KUBE_DIR/config" PATH="$APP_DIR/venv/bin:/usr/local/bin:/usr/bin:$PATH"
+        kubectl create namespace '${workload_namespace}' --dry-run=client -o yaml |
+          kubectl --request-timeout=12s apply --server-side --field-manager=oke-hpc-bootstrap -f -); then
+    echo 'Workload namespace setup is pending. Create it with the operator guide before running a benchmark.'
+  fi
+fi
 
-cat > /usr/local/bin/oke-rdma-doctor <<'DOCTOR'
+cat > /etc/profile.d/oke-hpc-control.sh <<'PROFILE'
+export KUBECONFIG=/etc/oke-hpc-control/kube/config
+api() { /usr/local/bin/oke-hpc-api "$@"; }
+export PATH=/opt/oke-hpc-control/venv/bin:/usr/local/bin:/usr/bin:/usr/sbin:/bin:/sbin:$PATH
+PROFILE
+chmod 0644 /etc/profile.d/oke-hpc-control.sh
+
+cat > /usr/local/bin/oke-hpc-doctor <<'DOCTOR'
 #!/usr/bin/env bash
 set -u
-export KUBECONFIG=/etc/oke-rdma-control/kube/config
+export KUBECONFIG=/etc/oke-hpc-control/kube/config
 printf '%s\n' '=== bootstrap ==='
-sudo cat /var/lib/oke-rdma-control/bootstrap-status.json 2>/dev/null || true
+sudo cat /var/lib/oke-hpc-control/bootstrap-status.json 2>/dev/null || true
 printf '%s\n' '=== services ==='
-sudo systemctl --no-pager --full status oke-rdma-control-api.service oke-rdma-control-worker.service || true
+sudo systemctl --no-pager --full status oke-hpc-control-api.service oke-hpc-control-worker.service || true
 printf '%s\n' '=== listener ==='
 sudo ss -ltnp | grep ':8000' || true
 printf '%s\n' '=== health ==='
 curl -sS -i http://127.0.0.1:8000/health/ready || true
-printf '%s\n' '=== nodes ==='
-kubectl get nodes -l oci-rdma=true -o wide || true
+printf '%s\n' '=== Kubernetes nodes, shape and workload pool ==='
+kubectl get nodes -L node.kubernetes.io/instance-type,hpc.oke.dev/pool,hpc.oke.dev/network,oci-rdma -o wide || true
 DOCTOR
-chmod 0755 /usr/local/bin/oke-rdma-doctor
+chmod 0755 /usr/local/bin/oke-hpc-doctor
 
 mkdir -p /etc/motd.d
-cat > /etc/motd.d/oke-rdma-control <<'MOTD'
-OKE RDMA Control Center
+cat > /etc/motd.d/oke-hpc-control <<'MOTD'
+OKE HPC Control Center
   UI health:  curl http://127.0.0.1:8000/health/ready
-  UI token:   sudo cat /etc/oke-rdma-control/admin.token
-  kubeconfig: export KUBECONFIG=/etc/oke-rdma-control/kube/config
-  diagnostics: oke-rdma-doctor
+  UI token:   sudo cat /etc/oke-hpc-control/admin.token
+  kubeconfig: export KUBECONFIG=/etc/oke-hpc-control/kube/config
+  First login: sudo cloud-init status --wait --long && oke-hpc check
+  Image builds: oke-hpc status (builds continue after SSH disconnects)
+  Local guides: /opt/oke-hpc-control/project/docs/OPERATOR-VM.md
+  diagnostics: oke-hpc-doctor
 MOTD
-chmod 0644 /etc/motd.d/oke-rdma-control
+chmod 0644 /etc/motd.d/oke-hpc-control
 
-cat > /etc/systemd/system/oke-rdma-control-api.service <<'UNIT'
+cat > /etc/systemd/system/oke-hpc-control-api.service <<'UNIT'
 [Unit]
-Description=OKE RDMA Control Center API
+Description=OKE HPC Control Center API
 After=network-online.target
 Wants=network-online.target
 
@@ -228,78 +274,88 @@ Wants=network-online.target
 Type=simple
 User=opc
 Group=opc
-WorkingDirectory=/opt/oke-rdma-control
-Environment=HPC_CONTROL_CONFIG=/etc/oke-rdma-control/config.json
-Environment=HPC_CONTROL_TOKEN_FILE=/etc/oke-rdma-control/admin.token
-Environment=HPC_CONTROL_DB=/var/lib/oke-rdma-control/control.db
-Environment=HPC_CONTROL_STATE_DIR=/var/lib/oke-rdma-control
-Environment=HELM_CACHE_HOME=/var/lib/oke-rdma-control/helm/cache
-Environment=HELM_CONFIG_HOME=/var/lib/oke-rdma-control/helm/config
-Environment=HELM_DATA_HOME=/var/lib/oke-rdma-control/helm/data
-Environment=HPC_CONTROL_RDMA_CONFIG=/var/lib/oke-rdma-control/rdma-config.json
-Environment=HPC_CONTROL_REPORT_DIR=/var/lib/oke-rdma-control/reports/node-diagnostics
-Environment=KUBECONFIG=/etc/oke-rdma-control/kube/config
+WorkingDirectory=/opt/oke-hpc-control
+Environment=HPC_CONTROL_CONFIG=/etc/oke-hpc-control/config.json
+Environment=HPC_CONTROL_TOKEN_FILE=/etc/oke-hpc-control/admin.token
+Environment=HPC_CONTROL_DB=/var/lib/oke-hpc-control/control.db
+Environment=HPC_CONTROL_STATE_DIR=/var/lib/oke-hpc-control
+Environment=HELM_CACHE_HOME=/var/lib/oke-hpc-control/helm/cache
+Environment=HELM_CONFIG_HOME=/var/lib/oke-hpc-control/helm/config
+Environment=HELM_DATA_HOME=/var/lib/oke-hpc-control/helm/data
+Environment=HPC_CONTROL_RDMA_CONFIG=/var/lib/oke-hpc-control/rdma-config.json
+Environment=HPC_CONTROL_REPORT_DIR=/var/lib/oke-hpc-control/reports/node-diagnostics
+Environment=KUBECONFIG=/etc/oke-hpc-control/kube/config
 Environment=KUBECTL_KUBERC=false
 Environment=OCI_CLI_AUTH=instance_principal
-Environment=PATH=/opt/oke-rdma-control/venv/bin:/usr/local/bin:/usr/bin:/usr/sbin:/bin:/sbin
-ExecStart=/opt/oke-rdma-control/venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1
+Environment=PATH=/opt/oke-hpc-control/venv/bin:/usr/local/bin:/usr/bin:/usr/sbin:/bin:/sbin
+ExecStart=/opt/oke-hpc-control/venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/var/lib/oke-rdma-control
+ReadWritePaths=/var/lib/oke-hpc-control
 
 [Install]
 WantedBy=multi-user.target
 UNIT
 
-cat > /etc/systemd/system/oke-rdma-control-worker.service <<'UNIT'
+cat > /etc/systemd/system/oke-hpc-control-worker.service <<'UNIT'
 [Unit]
-Description=OKE RDMA Control Center durable job worker
-After=network-online.target oke-rdma-control-api.service
+Description=OKE HPC Control Center durable job worker
+After=network-online.target oke-hpc-control-api.service
 Wants=network-online.target
 
 [Service]
 Type=simple
 User=opc
 Group=opc
-WorkingDirectory=/opt/oke-rdma-control
-Environment=HPC_CONTROL_CONFIG=/etc/oke-rdma-control/config.json
-Environment=HPC_CONTROL_TOKEN_FILE=/etc/oke-rdma-control/admin.token
-Environment=HPC_CONTROL_DB=/var/lib/oke-rdma-control/control.db
-Environment=HPC_CONTROL_STATE_DIR=/var/lib/oke-rdma-control
-Environment=HELM_CACHE_HOME=/var/lib/oke-rdma-control/helm/cache
-Environment=HELM_CONFIG_HOME=/var/lib/oke-rdma-control/helm/config
-Environment=HELM_DATA_HOME=/var/lib/oke-rdma-control/helm/data
-Environment=HPC_CONTROL_RDMA_CONFIG=/var/lib/oke-rdma-control/rdma-config.json
-Environment=HPC_CONTROL_REPORT_DIR=/var/lib/oke-rdma-control/reports/node-diagnostics
-Environment=KUBECONFIG=/etc/oke-rdma-control/kube/config
+WorkingDirectory=/opt/oke-hpc-control
+Environment=HPC_CONTROL_CONFIG=/etc/oke-hpc-control/config.json
+Environment=HPC_CONTROL_TOKEN_FILE=/etc/oke-hpc-control/admin.token
+Environment=HPC_CONTROL_DB=/var/lib/oke-hpc-control/control.db
+Environment=HPC_CONTROL_STATE_DIR=/var/lib/oke-hpc-control
+Environment=HELM_CACHE_HOME=/var/lib/oke-hpc-control/helm/cache
+Environment=HELM_CONFIG_HOME=/var/lib/oke-hpc-control/helm/config
+Environment=HELM_DATA_HOME=/var/lib/oke-hpc-control/helm/data
+Environment=HPC_CONTROL_RDMA_CONFIG=/var/lib/oke-hpc-control/rdma-config.json
+Environment=HPC_CONTROL_REPORT_DIR=/var/lib/oke-hpc-control/reports/node-diagnostics
+Environment=KUBECONFIG=/etc/oke-hpc-control/kube/config
 Environment=KUBECTL_KUBERC=false
 Environment=OCI_CLI_AUTH=instance_principal
-Environment=PATH=/opt/oke-rdma-control/venv/bin:/usr/local/bin:/usr/bin:/usr/sbin:/bin:/sbin
-ExecStart=/opt/oke-rdma-control/venv/bin/python -m app.worker
+Environment=PATH=/opt/oke-hpc-control/venv/bin:/usr/local/bin:/usr/bin:/usr/sbin:/bin:/sbin
+ExecStart=/opt/oke-hpc-control/venv/bin/python -m app.worker
 Restart=always
 RestartSec=5
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/var/lib/oke-rdma-control
+ReadWritePaths=/var/lib/oke-hpc-control
 
 [Install]
 WantedBy=multi-user.target
 UNIT
 
-chown -R opc:opc "$APP_DIR" "$STATUS_DIR"
+# Runtime files remain writable by the service user; never build as root from
+# a context or parent directory that the application service can replace.
+chown -R opc:opc "$APP_DIR"/{app,web,science,inference,validation} "$STATUS_DIR"
+chown -R root:root "$APP_DIR/project"
+chmod -R go-w "$APP_DIR/project"
+chown root:opc "$APP_DIR"
+runuser -u opc -- mkdir -p -m 0750 "$STATUS_DIR/benchmark-imports"
 chown root:opc "$ETC_DIR" "$KUBE_DIR"
 chown root:opc "$ETC_DIR/config.json" "$ETC_DIR/admin.token" "$KUBE_DIR/config"
 chmod 0750 "$ETC_DIR" "$KUBE_DIR" "$APP_DIR" "$STATUS_DIR"
 chmod 0640 "$ETC_DIR/admin.token" "$ETC_DIR/config.json" "$KUBE_DIR/config"
 
+write_status "workspace" "running" "Verifying operator executables, recipes and image build unit"
+for cmd in podman tmux git jq unzip zip ssh flock kubectl helm oke-hpc oke-hpc-api; do command -v "$cmd" >/dev/null; done
+TMPDIR=/var/tmp podman info --format '{{.Store.GraphRoot}}'
 systemctl daemon-reload
-systemctl enable --now oke-rdma-control-api.service oke-rdma-control-worker.service
+systemctl cat oke-hpc-image-build@tools.service >/dev/null
+systemctl enable --now oke-hpc-control-api.service oke-hpc-control-worker.service
 
 for attempt in $(seq 1 30); do
   if curl -fsS http://127.0.0.1:8000/health/ready >/dev/null 2>&1; then
@@ -309,6 +365,6 @@ for attempt in $(seq 1 30); do
   sleep 4
 done
 
-systemctl --no-pager --full status oke-rdma-control-api.service || true
+systemctl --no-pager --full status oke-hpc-control-api.service || true
 write_status "services" "failed" "Control Center services did not become ready"
 exit 1

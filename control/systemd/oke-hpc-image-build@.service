@@ -1,0 +1,15 @@
+[Unit]
+Description=OKE HPC local %i image build
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/oke-hpc _run %i
+Environment=PATH=/usr/local/bin:/usr/sbin:/usr/bin
+Environment=TMPDIR=/var/tmp
+Environment=PYTHONUNBUFFERED=1
+TimeoutStartSec=12h
+Restart=no
+StandardOutput=journal
+StandardError=journal

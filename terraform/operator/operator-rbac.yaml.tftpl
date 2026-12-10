@@ -1,7 +1,7 @@
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: oke-rdma-control-center
+  name: oke-hpc-control-center
 rules:
   - apiGroups: [""]
     resources: ["nodes", "namespaces", "pods", "pods/log"]
@@ -25,7 +25,7 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: oke-rdma-control-center
+  name: oke-hpc-control-center
 subjects:
   - kind: Group
     name: ${operator_dynamic_group_ocid}
@@ -33,19 +33,19 @@ subjects:
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: oke-rdma-control-center
+  name: oke-hpc-control-center
 
 ---
 apiVersion: v1
 kind: Namespace
 metadata:
-  name: rdma-workloads
+  name: ${workload_namespace}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
-  name: oke-rdma-registry-check
-  namespace: rdma-workloads
+  name: oke-hpc-registry-check
+  namespace: ${workload_namespace}
 rules:
 - apiGroups: [""]
   resources: ["secrets"]
@@ -54,8 +54,8 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: oke-rdma-registry-check
-  namespace: rdma-workloads
+  name: oke-hpc-registry-check
+  namespace: ${workload_namespace}
 subjects:
 - kind: Group
   name: ${operator_dynamic_group_ocid}
@@ -63,7 +63,7 @@ subjects:
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
-  name: oke-rdma-registry-check
+  name: oke-hpc-registry-check
 
 ---
 apiVersion: v1
@@ -74,7 +74,7 @@ metadata:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
-  name: oke-rdma-registry-check
+  name: oke-hpc-registry-check
   namespace: oke-rdma-diagnostics
 rules:
 - apiGroups: [""]
@@ -84,7 +84,7 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: oke-rdma-registry-check
+  name: oke-hpc-registry-check
   namespace: oke-rdma-diagnostics
 subjects:
 - kind: Group
@@ -93,4 +93,4 @@ subjects:
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
-  name: oke-rdma-registry-check
+  name: oke-hpc-registry-check

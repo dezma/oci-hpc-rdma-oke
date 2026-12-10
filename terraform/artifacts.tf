@@ -20,4 +20,11 @@ resource "oci_objectstorage_object" "operator_payload" {
   metadata = {
     sha256 = local.operator_payload_sha256
   }
+
+  # The first-boot script keeps its object key for this operator generation.
+  # Runtime updates use the project's in-place installer.
+  lifecycle {
+    ignore_changes       = [object, source, metadata["sha256"]]
+    replace_triggered_by = [terraform_data.operator_bootstrap]
+  }
 }

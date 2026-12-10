@@ -204,7 +204,8 @@ class Monitoring:
         self.guard();cfg=self.config()
         if not cfg['enabled'] or not cfg['nightly_pair'] or cfg['maintenance_until']>time.time():return {'status':'skipped','message':'Scheduled benchmark is disabled or paused.'}
         inv=self.p.inventory(); eligible=[n for n in self.idle(inv) if not n.get('issues') and not n.get('host_issues') and any(d.get('valid') for d in n.get('devices',[]))]
-        pairs=list(combinations(sorted(n['name'] for n in eligible),2))
+        pools={n['name']:n.get('pool','rdma') for n in eligible}
+        pairs=[(a,b) for a,b in combinations(sorted(pools),2) if pools[a]==pools[b]]
         if not pairs:return {'status':'skipped','message':'Fewer than two healthy idle workers; no benchmark claims created.'}
         state=read(self.state_path,{});index=state.get('pair_index',0);pair=pairs[index%len(pairs)]
         state['pair_index']=index+1;atomic(self.state_path,state)

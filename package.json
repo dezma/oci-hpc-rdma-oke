@@ -1,9 +1,9 @@
 {
   "name": "oke-hpc-control-center",
-  "version": "2.10.0",
+  "version": "2.19.0",
   "private": true,
   "scripts": {
-    "test:ui": "node tests/test_ui.cjs"
+    "test:ui": "node tests/test_ui.cjs && node tests/test_benchmark_ui.cjs && node tests/test_tunnel_ui.cjs && node tests/test_inference_ui.cjs && node --test tests/test_pool_ui.cjs"
   },
   "devDependencies": {
     "jsdom": "26.1.0"

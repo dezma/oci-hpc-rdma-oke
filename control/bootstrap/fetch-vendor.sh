@@ -34,6 +34,10 @@ if hashlib.sha256(pathlib.Path(sys.argv[2]).read_bytes()).hexdigest() != expecte
 PY
   install -m 0755 "$STAGE/linux-amd64/helm" "$VENDOR/helm"
 fi
+if [[ ${1:-} == --helm-only ]]; then
+  verify_file helm
+  exit 0
+fi
 if ! verify_file dranet-v1.5.0.tgz; then
   "$VENDOR/helm" pull oci://registry.k8s.io/networking/charts/dranet \
     --version v1.5.0 --destination "$STAGE"

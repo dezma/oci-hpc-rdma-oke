@@ -7,16 +7,18 @@ from pathlib import Path
 
 @dataclass(frozen=True)
 class Settings:
-    environment_name: str = 'oke-rdma-demo'
+    environment_name: str = 'oke-hpc-demo'
     region: str = 'eu-frankfurt-1'
     tenancy_id: str = ''
     compartment_id: str = ''
     cluster_id: str = ''
-    cluster_name: str = 'oke-rdma-demo'
+    cluster_name: str = 'oke-hpc-demo'
     node_pool_id: str = ''
     compute_cluster_id: str = ''
     capacity_stack_ocid: str = ''
-    kubeconfig: str = '/etc/oke-rdma-control/kube/config'
+    owning_stack_ocid: str = ''
+    fabric_configured: bool | None = None
+    kubeconfig: str = '/etc/oke-hpc-control/kube/config'
     operator_kubernetes_access_mode: str = 'iam_admin'
     worker_ssh_enabled: bool = False
     kubernetes_version: str = 'v1.36.4'
@@ -31,7 +33,7 @@ class Settings:
     rdma_image_pull_secret: str = ''
     rdma_tos: int = 41
     mode: str = 'live'
-    workload_namespace: str = 'rdma-workloads'
+    workload_namespace: str = 'hpc-workloads'
     vcn_cidr: str = '10.70.0.0/16'
     services_cidr: str = '10.96.0.0/16'
     worker_subnet_cidr: str = '10.70.1.0/24'
@@ -50,11 +52,11 @@ RUNTIME_FIELDS = {'rdma_pf_name', 'rdma_mtu', 'rdma_child_cidr', 'rdma_tools_ima
 
 
 def _static_path():
-    return Path(os.environ.get('HPC_CONTROL_CONFIG', '/etc/oke-rdma-control/config.json'))
+    return Path(os.environ.get('HPC_CONTROL_CONFIG', '/etc/oke-hpc-control/config.json'))
 
 
 def _runtime_path(static_exists=None):
-    default = '/var/lib/oke-rdma-control/rdma-config.json' if _static_path().exists() else '/tmp/oke-rdma-control-demo-rdma-config.json'
+    default = '/var/lib/oke-hpc-control/rdma-config.json' if _static_path().exists() else '/tmp/oke-hpc-control-demo-rdma-config.json'
     return Path(os.environ.get('HPC_CONTROL_RDMA_CONFIG', default))
 
 
@@ -71,6 +73,9 @@ def load_settings():
     base = _read_json(_static_path())
     if not base:
         base = {'mode': 'demo', 'rdma_tools_image': 'example.invalid/rdma-tools@sha256:' + '0' * 64}
+    elif base.get('mode', 'live') == 'live':
+        # Older operators did not record this field. Keep their pods, claims and pull secrets together.
+        base.setdefault('workload_namespace', 'rdma-workloads')
     base.update(_read_json(_runtime_path()))
     unknown = set(base) - set(Settings.__dataclass_fields__)
     if unknown:
@@ -95,5 +100,6 @@ def save_rdma_config(values):
 def public_settings(settings):
     data = asdict(settings)
     data.pop('kubeconfig')
+    data['standard_deployment']=settings.mode=='live' and bool(settings.cluster_id) and not settings.node_pool_id and not settings.fabric_configured
     data['rdma'] = settings.rdma_config()
     return data

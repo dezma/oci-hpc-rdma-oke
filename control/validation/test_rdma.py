@@ -57,7 +57,7 @@ def main():
     if args.duration and args.test != 'bandwidth': raise ValueError('Duration applies only to bandwidth')
     # Automated kubectl must not read interactive preferences from a protected home.
     child_env = {**os.environ, 'KUBECTL_KUBERC': 'false'}
-    prefix = ['kubectl', '--kubeconfig', os.environ.get('KUBECONFIG', '/etc/oke-rdma-control/kube/config'), '-n', args.namespace]
+    prefix = ['kubectl', '--kubeconfig', os.environ.get('KUBECONFIG', '/etc/oke-hpc-control/kube/config'), '-n', args.namespace]
     def run(argv, timeout=20):
         r = subprocess.run(prefix + argv, text=True, capture_output=True, timeout=timeout, env=child_env)
         if r.returncode: raise RuntimeError((r.stderr + r.stdout)[-2500:])

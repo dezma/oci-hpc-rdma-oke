@@ -40,6 +40,8 @@ class ToolsImageUpdate(BaseModel):
 
 class LoginCheck(BaseModel):
     ok: bool = True
+    server_time: float
+    ui_target: str | None = None
 
 class RdmaConfigUpdate(BaseModel):
     model_config = ConfigDict(extra='forbid')

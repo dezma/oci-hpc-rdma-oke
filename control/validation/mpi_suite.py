@@ -16,7 +16,7 @@ def main():
     ap=argparse.ArgumentParser();ap.add_argument('--namespace',required=True);ap.add_argument('--participants',required=True);ap.add_argument('--tos',type=int,default=41)
     args=ap.parse_args();members=json.loads(args.participants)
     if not 2<=len(members)<=8:raise ValueError('MPI needs 2–8 workers')
-    base=['kubectl','--kubeconfig',os.environ.get('KUBECONFIG','/etc/oke-rdma-control/kube/config'),'-n',args.namespace]
+    base=['kubectl','--kubeconfig',os.environ.get('KUBECONFIG','/etc/oke-hpc-control/kube/config'),'-n',args.namespace]
     env={**os.environ,'KUBECTL_KUBERC':'false'}
     def run(pod,cmd,stdin=None,timeout=20):
         r=subprocess.run(base+['exec','-i',pod,'--',*cmd],input=stdin,text=True,capture_output=True,timeout=timeout,env=env)

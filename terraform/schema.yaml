@@ -1,20 +1,16 @@
-title: OCI OKE RDMA Quickstart
-description: Deploy a private, Resource Manager-owned OKE environment for CPU RDMA
-  workloads with managed nodes in an OCI Compute Cluster and a Bastion-only RDMA Control
-  Center.
-stackDescription: Private OKE CPU HPC platform with Dranet IPvlan, DRA claims, and
-  an operations workspace.
-informationalText: 'Deploy infrastructure, then follow the guided Control Center workflow:
-  configuration, host readiness, Dranet installation, and cross-node RDMA measurement.'
+title: OKE HPC Control Center
+description: Deploy a private OKE cluster for CPU simulations and inference on RDMA or standard bare-metal workers.
+stackDescription: Private OKE, an operator, a management pool and named CPU workload pools.
+informationalText: Choose how many workload node pools to create. Set the shape, network and worker count separately for each pool.
 instructions: After Apply, use the generated Bastion commands to access the private
   Control Center. SSH and port-forwarding TTLs are independently configurable, with
   two-hour defaults.
 troubleshooting: If Apply succeeds but the UI is not ready, use the generated managed-SSH
-  Bastion command and inspect /var/lib/oke-rdma-control/bootstrap-status.json and
-  /var/log/oke-rdma-control-bootstrap.log. Do not expose port 8000 publicly to troubleshoot.
+  Bastion command and inspect /var/lib/oke-hpc-control/bootstrap-status.json and
+  /var/log/oke-hpc-control-bootstrap.log. Do not expose port 8000 publicly to troubleshoot.
 schemaVersion: 1.1.0
-version: 2.10.0
-packageVersion: 2.10.0
+version: 2.19.0
+packageVersion: 2.19.0
 locale: en
 allowViewState: false
 primaryOutputButton: ${operator_ui_url_after_tunnel}
@@ -25,7 +21,14 @@ variableGroups:
   - compartment_ocid
   - region
   - name_prefix
+  - workload_namespace
   - availability_domain
+- title: Shared file storage
+  variables:
+  - shared_storage
+  - fss_existing_file_system_id
+  - fss_existing_mount_ip
+  - fss_existing_export_path
 - title: Private access
   variables:
   - bastion_client_cidr
@@ -41,20 +44,254 @@ variableGroups:
   - create_operator_dynamic_group
   - existing_operator_dynamic_group_ocid
   - create_operator_policy
-  - create_nodepool_compute_cluster_policy
   - create_capacity_compartment_policy
   - create_capacity_tenancy_policy
 - title: Optional capacity management
   variables:
   - capacity_stack_ocid
-- title: OKE and CPU RDMA workers
+- title: Workload node pools
   variables:
+  - workload_pool_count
   - kubernetes_version
-  - ubuntu_release
-  - hpc_custom_image_ocid
-  - node_shape
-  - node_count
   - node_boot_volume_gbs
+- title: Workload node pool 1 (primary)
+  variables:
+  - worker_profile
+  - hpc_custom_image_ocid
+  - primary_manual_shape
+  - node_shape
+  - primary_shape_name
+  - primary_ocpus
+  - primary_memory_in_gbs
+  - node_count
+# BEGIN NATIVE POOL GROUPS
+- title: Workload node pool 2
+  visible:
+    ge: ["${workload_pool_count}", 2]
+  variables:
+  - pool_02_name
+  - pool_02_network
+  - pool_02_ad
+  - pool_02_manual_shape
+  - pool_02_shape
+  - pool_02_shape_name
+  - pool_02_ocpus
+  - pool_02_memory_in_gbs
+  - pool_02_workers
+  - pool_02_image_ocid
+- title: Workload node pool 3
+  visible:
+    ge: ["${workload_pool_count}", 3]
+  variables:
+  - pool_03_name
+  - pool_03_network
+  - pool_03_ad
+  - pool_03_manual_shape
+  - pool_03_shape
+  - pool_03_shape_name
+  - pool_03_ocpus
+  - pool_03_memory_in_gbs
+  - pool_03_workers
+  - pool_03_image_ocid
+- title: Workload node pool 4
+  visible:
+    ge: ["${workload_pool_count}", 4]
+  variables:
+  - pool_04_name
+  - pool_04_network
+  - pool_04_ad
+  - pool_04_manual_shape
+  - pool_04_shape
+  - pool_04_shape_name
+  - pool_04_ocpus
+  - pool_04_memory_in_gbs
+  - pool_04_workers
+  - pool_04_image_ocid
+- title: Workload node pool 5
+  visible:
+    ge: ["${workload_pool_count}", 5]
+  variables:
+  - pool_05_name
+  - pool_05_network
+  - pool_05_ad
+  - pool_05_manual_shape
+  - pool_05_shape
+  - pool_05_shape_name
+  - pool_05_ocpus
+  - pool_05_memory_in_gbs
+  - pool_05_workers
+  - pool_05_image_ocid
+- title: Workload node pool 6
+  visible:
+    ge: ["${workload_pool_count}", 6]
+  variables:
+  - pool_06_name
+  - pool_06_network
+  - pool_06_ad
+  - pool_06_manual_shape
+  - pool_06_shape
+  - pool_06_shape_name
+  - pool_06_ocpus
+  - pool_06_memory_in_gbs
+  - pool_06_workers
+  - pool_06_image_ocid
+- title: Workload node pool 7
+  visible:
+    ge: ["${workload_pool_count}", 7]
+  variables:
+  - pool_07_name
+  - pool_07_network
+  - pool_07_ad
+  - pool_07_manual_shape
+  - pool_07_shape
+  - pool_07_shape_name
+  - pool_07_ocpus
+  - pool_07_memory_in_gbs
+  - pool_07_workers
+  - pool_07_image_ocid
+- title: Workload node pool 8
+  visible:
+    ge: ["${workload_pool_count}", 8]
+  variables:
+  - pool_08_name
+  - pool_08_network
+  - pool_08_ad
+  - pool_08_manual_shape
+  - pool_08_shape
+  - pool_08_shape_name
+  - pool_08_ocpus
+  - pool_08_memory_in_gbs
+  - pool_08_workers
+  - pool_08_image_ocid
+- title: Workload node pool 9
+  visible:
+    ge: ["${workload_pool_count}", 9]
+  variables:
+  - pool_09_name
+  - pool_09_network
+  - pool_09_ad
+  - pool_09_manual_shape
+  - pool_09_shape
+  - pool_09_shape_name
+  - pool_09_ocpus
+  - pool_09_memory_in_gbs
+  - pool_09_workers
+  - pool_09_image_ocid
+- title: Workload node pool 10
+  visible:
+    ge: ["${workload_pool_count}", 10]
+  variables:
+  - pool_10_name
+  - pool_10_network
+  - pool_10_ad
+  - pool_10_manual_shape
+  - pool_10_shape
+  - pool_10_shape_name
+  - pool_10_ocpus
+  - pool_10_memory_in_gbs
+  - pool_10_workers
+  - pool_10_image_ocid
+- title: Workload node pool 11
+  visible:
+    ge: ["${workload_pool_count}", 11]
+  variables:
+  - pool_11_name
+  - pool_11_network
+  - pool_11_ad
+  - pool_11_manual_shape
+  - pool_11_shape
+  - pool_11_shape_name
+  - pool_11_ocpus
+  - pool_11_memory_in_gbs
+  - pool_11_workers
+  - pool_11_image_ocid
+- title: Workload node pool 12
+  visible:
+    ge: ["${workload_pool_count}", 12]
+  variables:
+  - pool_12_name
+  - pool_12_network
+  - pool_12_ad
+  - pool_12_manual_shape
+  - pool_12_shape
+  - pool_12_shape_name
+  - pool_12_ocpus
+  - pool_12_memory_in_gbs
+  - pool_12_workers
+  - pool_12_image_ocid
+- title: Workload node pool 13
+  visible:
+    ge: ["${workload_pool_count}", 13]
+  variables:
+  - pool_13_name
+  - pool_13_network
+  - pool_13_ad
+  - pool_13_manual_shape
+  - pool_13_shape
+  - pool_13_shape_name
+  - pool_13_ocpus
+  - pool_13_memory_in_gbs
+  - pool_13_workers
+  - pool_13_image_ocid
+- title: Workload node pool 14
+  visible:
+    ge: ["${workload_pool_count}", 14]
+  variables:
+  - pool_14_name
+  - pool_14_network
+  - pool_14_ad
+  - pool_14_manual_shape
+  - pool_14_shape
+  - pool_14_shape_name
+  - pool_14_ocpus
+  - pool_14_memory_in_gbs
+  - pool_14_workers
+  - pool_14_image_ocid
+- title: Workload node pool 15
+  visible:
+    ge: ["${workload_pool_count}", 15]
+  variables:
+  - pool_15_name
+  - pool_15_network
+  - pool_15_ad
+  - pool_15_manual_shape
+  - pool_15_shape
+  - pool_15_shape_name
+  - pool_15_ocpus
+  - pool_15_memory_in_gbs
+  - pool_15_workers
+  - pool_15_image_ocid
+- title: Workload node pool 16
+  visible:
+    ge: ["${workload_pool_count}", 16]
+  variables:
+  - pool_16_name
+  - pool_16_network
+  - pool_16_ad
+  - pool_16_manual_shape
+  - pool_16_shape
+  - pool_16_shape_name
+  - pool_16_ocpus
+  - pool_16_memory_in_gbs
+  - pool_16_workers
+  - pool_16_image_ocid
+- title: Shared RDMA settings
+  visible: {"or": [{"or": [{"or": [{"or": [{"eq": ["${worker_profile}", "RDMA"]}, {"and": [{"not": [{"eq": ["${additional_worker_pools}", "{}"]}]}, "${show_legacy_fabric_settings}"]}]}, {"or": [{"and": [{"ge": ["${workload_pool_count}", 2]}, {"eq": ["${pool_02_network}", "RDMA"]}]}, {"and": [{"ge": ["${workload_pool_count}", 3]}, {"eq": ["${pool_03_network}", "RDMA"]}]}]}]}, {"or": [{"or": [{"and": [{"ge": ["${workload_pool_count}", 4]}, {"eq": ["${pool_04_network}", "RDMA"]}]}, {"and": [{"ge": ["${workload_pool_count}", 5]}, {"eq": ["${pool_05_network}", "RDMA"]}]}]}, {"or": [{"and": [{"ge": ["${workload_pool_count}", 6]}, {"eq": ["${pool_06_network}", "RDMA"]}]}, {"and": [{"ge": ["${workload_pool_count}", 7]}, {"eq": ["${pool_07_network}", "RDMA"]}]}]}]}]}, {"or": [{"or": [{"or": [{"and": [{"ge": ["${workload_pool_count}", 8]}, {"eq": ["${pool_08_network}", "RDMA"]}]}, {"and": [{"ge": ["${workload_pool_count}", 9]}, {"eq": ["${pool_09_network}", "RDMA"]}]}]}, {"or": [{"and": [{"ge": ["${workload_pool_count}", 10]}, {"eq": ["${pool_10_network}", "RDMA"]}]}, {"and": [{"ge": ["${workload_pool_count}", 11]}, {"eq": ["${pool_11_network}", "RDMA"]}]}]}]}, {"or": [{"or": [{"and": [{"ge": ["${workload_pool_count}", 12]}, {"eq": ["${pool_12_network}", "RDMA"]}]}, {"and": [{"ge": ["${workload_pool_count}", 13]}, {"eq": ["${pool_13_network}", "RDMA"]}]}]}, {"or": [{"and": [{"ge": ["${workload_pool_count}", 14]}, {"eq": ["${pool_14_network}", "RDMA"]}]}, {"or": [{"and": [{"ge": ["${workload_pool_count}", 15]}, {"eq": ["${pool_15_network}", "RDMA"]}]}, {"and": [{"ge": ["${workload_pool_count}", 16]}, {"eq": ["${pool_16_network}", "RDMA"]}]}]}]}]}]}]}
+  variables:
+  - ubuntu_release
+  - create_nodepool_compute_cluster_policy
+# END NATIVE POOL GROUPS
+- title: Advanced - existing JSON-defined node pools
+  variables:
+  - additional_worker_pools
+  - show_legacy_fabric_settings
+- title: Management node pool
+  variables:
+  - create_operations_pool
+  - operations_node_count
+  - operations_shape
+  - operations_os_version
+  - operations_image_ocid
 - title: Advanced networking
   variables:
   - vcn_cidr
@@ -78,7 +315,1192 @@ variableGroups:
   visible: false
   variables:
   - oke_cluster_option_id
+  - other_cpu_arch
 variables:
+  shared_storage:
+    type: enum
+    title: OCI File Storage
+    enum: [Disabled, Use an existing export, Create a new file system]
+    default: Disabled
+    required: true
+    description: Share one hpc-fss claim across standard and RDMA pools. Create provisions a file system and private mount target in the deployment AD.
+  fss_existing_file_system_id:
+    type: string
+    title: Existing file system OCID
+    description: The file system behind the existing export.
+    visible:
+      eq: ["${shared_storage}", Use an existing export]
+    required: true
+  fss_existing_mount_ip:
+    type: string
+    title: Existing mount target IPv4 address
+    description: The worker subnet must be able to reach this private IP.
+    visible:
+      eq: ["${shared_storage}", Use an existing export]
+    required: true
+  fss_existing_export_path:
+    type: string
+    title: Existing export path
+    description: Enter the exact path shown on the export, including the leading slash.
+    visible:
+      eq: ["${shared_storage}", Use an existing export]
+    required: true
+# BEGIN NATIVE POOL FIELDS
+  workload_pool_count:
+    type: integer
+    title: Number of workload node pools
+    description: One section per pool, including pool 1. For three shapes enter 3. This excludes the management pool and existing pools in the advanced JSON field.
+    default: 1
+    minimum: 1
+    maximum: 16
+    multipleOf: 1
+    required: true
+  primary_ocpus:
+    type: integer
+    title: OCPUs per Flex VM
+    description: OCPUs for one worker, not the whole pool. Enter a value for a Flex VM. Leave blank for a fixed shape.
+    minimum: 1
+    default: 16
+    multipleOf: 1
+    required: false
+    visible:
+      eq: ["${worker_profile}", Non-RDMA]
+  primary_memory_in_gbs:
+    type: integer
+    title: Memory per Flex VM (GB)
+    description: Total RAM for one worker in GB. Enter a value for a Flex VM. Leave blank for a fixed shape.
+    minimum: 1
+    default: 128
+    multipleOf: 1
+    required: false
+    visible:
+      eq: ["${worker_profile}", Non-RDMA]
+  pool_02_name:
+    type: string
+    title: Pool name
+    description: Stable name within the stack. Keep this name when changing the number of workers.
+    default: test-02
+    pattern: '^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$'
+    required: true
+  pool_02_network:
+    type: enum
+    title: Network
+    enum: [RDMA, Non-RDMA]
+    default: Non-RDMA
+    required: true
+  pool_02_ad:
+    type: oci:identity:availabilitydomain:name
+    title: Availability domain (optional)
+    description: Leave blank to use the deployment availability domain.
+    dependsOn:
+      compartmentId: "${compartment_ocid}"
+    required: false
+  pool_02_manual_shape:
+    type: boolean
+    title: Enter the shape name manually
+    description: Use this option if the OCI shape list is unavailable. The plan still checks your selection.
+    default: false
+  pool_02_shape:
+    type: oci:core:instanceshape:name
+    title: Worker shape
+    description: For Non-RDMA choose a CPU VM or bare-metal shape. RDMA requires a supported bare-metal shape. The plan checks OKE and the AD.
+    dependsOn:
+      compartmentId: "${compartment_ocid}"
+    visible:
+      not: ["${pool_02_manual_shape}"]
+    required: true
+  pool_02_shape_name:
+    type: string
+    title: Exact worker shape name
+    description: Enter the full OCI worker shape name as it appears in the OKE catalog.
+    pattern: '^(BM[.][A-Za-z0-9.]+|VM[.](Standard|Optimized)[A-Za-z0-9.]+)$'
+    visible: "${pool_02_manual_shape}"
+    required: true
+  pool_02_ocpus:
+    type: integer
+    title: OCPUs per Flex VM
+    description: OCPUs for one worker, not the whole pool. Enter a value for a Flex VM. Leave blank for a fixed shape.
+    minimum: 1
+    multipleOf: 1
+    required: false
+    visible:
+      eq: ["${pool_02_network}", Non-RDMA]
+  pool_02_memory_in_gbs:
+    type: integer
+    title: Memory per Flex VM (GB)
+    description: Total RAM for one worker in GB. Enter a value for a Flex VM. Leave blank for a fixed shape.
+    minimum: 1
+    multipleOf: 1
+    required: false
+    visible:
+      eq: ["${pool_02_network}", Non-RDMA]
+  pool_02_workers:
+    type: integer
+    title: Workers in this pool
+    description: Use 1 for a local inference comparison, or 0 to keep this pool without running workers.
+    minimum: 0
+    maximum: 64
+    multipleOf: 1
+    default: 1
+    required: true
+  pool_02_image_ocid:
+    type: string
+    title: Pinned HPC image OCID (RDMA only)
+    description: Use your approved regional HPC worker image. A non-RDMA pool gets an OKE image automatically.
+    visible:
+      eq: ["${pool_02_network}", RDMA]
+    required: true
+  pool_03_name:
+    type: string
+    title: Pool name
+    description: Stable name within the stack. Keep this name when changing the number of workers.
+    default: test-03
+    pattern: '^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$'
+    required: true
+  pool_03_network:
+    type: enum
+    title: Network
+    enum: [RDMA, Non-RDMA]
+    default: Non-RDMA
+    required: true
+  pool_03_ad:
+    type: oci:identity:availabilitydomain:name
+    title: Availability domain (optional)
+    description: Leave blank to use the deployment availability domain.
+    dependsOn:
+      compartmentId: "${compartment_ocid}"
+    required: false
+  pool_03_manual_shape:
+    type: boolean
+    title: Enter the shape name manually
+    description: Use this option if the OCI shape list is unavailable. The plan still checks your selection.
+    default: false
+  pool_03_shape:
+    type: oci:core:instanceshape:name
+    title: Worker shape
+    description: For Non-RDMA choose a CPU VM or bare-metal shape. RDMA requires a supported bare-metal shape. The plan checks OKE and the AD.
+    dependsOn:
+      compartmentId: "${compartment_ocid}"
+    visible:
+      not: ["${pool_03_manual_shape}"]
+    required: true
+  pool_03_shape_name:
+    type: string
+    title: Exact worker shape name
+    description: Enter the full OCI worker shape name as it appears in the OKE catalog.
+    pattern: '^(BM[.][A-Za-z0-9.]+|VM[.](Standard|Optimized)[A-Za-z0-9.]+)$'
+    visible: "${pool_03_manual_shape}"
+    required: true
+  pool_03_ocpus:
+    type: integer
+    title: OCPUs per Flex VM
+    description: OCPUs for one worker, not the whole pool. Enter a value for a Flex VM. Leave blank for a fixed shape.
+    minimum: 1
+    multipleOf: 1
+    required: false
+    visible:
+      eq: ["${pool_03_network}", Non-RDMA]
+  pool_03_memory_in_gbs:
+    type: integer
+    title: Memory per Flex VM (GB)
+    description: Total RAM for one worker in GB. Enter a value for a Flex VM. Leave blank for a fixed shape.
+    minimum: 1
+    multipleOf: 1
+    required: false
+    visible:
+      eq: ["${pool_03_network}", Non-RDMA]
+  pool_03_workers:
+    type: integer
+    title: Workers in this pool
+    description: Use 1 for a local inference comparison, or 0 to keep this pool without running workers.
+    minimum: 0
+    maximum: 64
+    multipleOf: 1
+    default: 1
+    required: true
+  pool_03_image_ocid:
+    type: string
+    title: Pinned HPC image OCID (RDMA only)
+    description: Use your approved regional HPC worker image. A non-RDMA pool gets an OKE image automatically.
+    visible:
+      eq: ["${pool_03_network}", RDMA]
+    required: true
+  pool_04_name:
+    type: string
+    title: Pool name
+    description: Stable name within the stack. Keep this name when changing the number of workers.
+    default: test-04
+    pattern: '^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$'
+    required: true
+  pool_04_network:
+    type: enum
+    title: Network
+    enum: [RDMA, Non-RDMA]
+    default: Non-RDMA
+    required: true
+  pool_04_ad:
+    type: oci:identity:availabilitydomain:name
+    title: Availability domain (optional)
+    description: Leave blank to use the deployment availability domain.
+    dependsOn:
+      compartmentId: "${compartment_ocid}"
+    required: false
+  pool_04_manual_shape:
+    type: boolean
+    title: Enter the shape name manually
+    description: Use this option if the OCI shape list is unavailable. The plan still checks your selection.
+    default: false
+  pool_04_shape:
+    type: oci:core:instanceshape:name
+    title: Worker shape
+    description: For Non-RDMA choose a CPU VM or bare-metal shape. RDMA requires a supported bare-metal shape. The plan checks OKE and the AD.
+    dependsOn:
+      compartmentId: "${compartment_ocid}"
+    visible:
+      not: ["${pool_04_manual_shape}"]
+    required: true
+  pool_04_shape_name:
+    type: string
+    title: Exact worker shape name
+    description: Enter the full OCI worker shape name as it appears in the OKE catalog.
+    pattern: '^(BM[.][A-Za-z0-9.]+|VM[.](Standard|Optimized)[A-Za-z0-9.]+)$'
+    visible: "${pool_04_manual_shape}"
+    required: true
+  pool_04_ocpus:
+    type: integer
+    title: OCPUs per Flex VM
+    description: OCPUs for one worker, not the whole pool. Enter a value for a Flex VM. Leave blank for a fixed shape.
+    minimum: 1
+    multipleOf: 1
+    required: false
+    visible:
+      eq: ["${pool_04_network}", Non-RDMA]
+  pool_04_memory_in_gbs:
+    type: integer
+    title: Memory per Flex VM (GB)
+    description: Total RAM for one worker in GB. Enter a value for a Flex VM. Leave blank for a fixed shape.
+    minimum: 1
+    multipleOf: 1
+    required: false
+    visible:
+      eq: ["${pool_04_network}", Non-RDMA]
+  pool_04_workers:
+    type: integer
+    title: Workers in this pool
+    description: Use 1 for a local inference comparison, or 0 to keep this pool without running workers.
+    minimum: 0
+    maximum: 64
+    multipleOf: 1
+    default: 1
+    required: true
+  pool_04_image_ocid:
+    type: string
+    title: Pinned HPC image OCID (RDMA only)
+    description: Use your approved regional HPC worker image. A non-RDMA pool gets an OKE image automatically.
+    visible:
+      eq: ["${pool_04_network}", RDMA]
+    required: true
+  pool_05_name:
+    type: string
+    title: Pool name
+    description: Stable name within the stack. Keep this name when changing the number of workers.
+    default: test-05
+    pattern: '^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$'
+    required: true
+  pool_05_network:
+    type: enum
+    title: Network
+    enum: [RDMA, Non-RDMA]
+    default: Non-RDMA
+    required: true
+  pool_05_ad:
+    type: oci:identity:availabilitydomain:name
+    title: Availability domain (optional)
+    description: Leave blank to use the deployment availability domain.
+    dependsOn:
+      compartmentId: "${compartment_ocid}"
+    required: false
+  pool_05_manual_shape:
+    type: boolean
+    title: Enter the shape name manually
+    description: Use this option if the OCI shape list is unavailable. The plan still checks your selection.
+    default: false
+  pool_05_shape:
+    type: oci:core:instanceshape:name
+    title: Worker shape
+    description: For Non-RDMA choose a CPU VM or bare-metal shape. RDMA requires a supported bare-metal shape. The plan checks OKE and the AD.
+    dependsOn:
+      compartmentId: "${compartment_ocid}"
+    visible:
+      not: ["${pool_05_manual_shape}"]
+    required: true
+  pool_05_shape_name:
+    type: string
+    title: Exact worker shape name
+    description: Enter the full OCI worker shape name as it appears in the OKE catalog.
+    pattern: '^(BM[.][A-Za-z0-9.]+|VM[.](Standard|Optimized)[A-Za-z0-9.]+)$'
+    visible: "${pool_05_manual_shape}"
+    required: true
+  pool_05_ocpus:
+    type: integer
+    title: OCPUs per Flex VM
+    description: OCPUs for one worker, not the whole pool. Enter a value for a Flex VM. Leave blank for a fixed shape.
+    minimum: 1
+    multipleOf: 1
+    required: false
+    visible:
+      eq: ["${pool_05_network}", Non-RDMA]
+  pool_05_memory_in_gbs:
+    type: integer
+    title: Memory per Flex VM (GB)
+    description: Total RAM for one worker in GB. Enter a value for a Flex VM. Leave blank for a fixed shape.
+    minimum: 1
+    multipleOf: 1
+    required: false
+    visible:
+      eq: ["${pool_05_network}", Non-RDMA]
+  pool_05_workers:
+    type: integer
+    title: Workers in this pool
+    description: Use 1 for a local inference comparison, or 0 to keep this pool without running workers.
+    minimum: 0
+    maximum: 64
+    multipleOf: 1
+    default: 1
+    required: true
+  pool_05_image_ocid:
+    type: string
+    title: Pinned HPC image OCID (RDMA only)
+    description: Use your approved regional HPC worker image. A non-RDMA pool gets an OKE image automatically.
+    visible:
+      eq: ["${pool_05_network}", RDMA]
+    required: true
+  pool_06_name:
+    type: string
+    title: Pool name
+    description: Stable name within the stack. Keep this name when changing the number of workers.
+    default: test-06
+    pattern: '^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$'
+    required: true
+  pool_06_network:
+    type: enum
+    title: Network
+    enum: [RDMA, Non-RDMA]
+    default: Non-RDMA
+    required: true
+  pool_06_ad:
+    type: oci:identity:availabilitydomain:name
+    title: Availability domain (optional)
+    description: Leave blank to use the deployment availability domain.
+    dependsOn:
+      compartmentId: "${compartment_ocid}"
+    required: false
+  pool_06_manual_shape:
+    type: boolean
+    title: Enter the shape name manually
+    description: Use this option if the OCI shape list is unavailable. The plan still checks your selection.
+    default: false
+  pool_06_shape:
+    type: oci:core:instanceshape:name
+    title: Worker shape
+    description: For Non-RDMA choose a CPU VM or bare-metal shape. RDMA requires a supported bare-metal shape. The plan checks OKE and the AD.
+    dependsOn:
+      compartmentId: "${compartment_ocid}"
+    visible:
+      not: ["${pool_06_manual_shape}"]
+    required: true
+  pool_06_shape_name:
+    type: string
+    title: Exact worker shape name
+    description: Enter the full OCI worker shape name as it appears in the OKE catalog.
+    pattern: '^(BM[.][A-Za-z0-9.]+|VM[.](Standard|Optimized)[A-Za-z0-9.]+)$'
+    visible: "${pool_06_manual_shape}"
+    required: true
+  pool_06_ocpus:
+    type: integer
+    title: OCPUs per Flex VM
+    description: OCPUs for one worker, not the whole pool. Enter a value for a Flex VM. Leave blank for a fixed shape.
+    minimum: 1
+    multipleOf: 1
+    required: false
+    visible:
+      eq: ["${pool_06_network}", Non-RDMA]
+  pool_06_memory_in_gbs:
+    type: integer
+    title: Memory per Flex VM (GB)
+    description: Total RAM for one worker in GB. Enter a value for a Flex VM. Leave blank for a fixed shape.
+    minimum: 1
+    multipleOf: 1
+    required: false
+    visible:
+      eq: ["${pool_06_network}", Non-RDMA]
+  pool_06_workers:
+    type: integer
+    title: Workers in this pool
+    description: Use 1 for a local inference comparison, or 0 to keep this pool without running workers.
+    minimum: 0
+    maximum: 64
+    multipleOf: 1
+    default: 1
+    required: true
+  pool_06_image_ocid:
+    type: string
+    title: Pinned HPC image OCID (RDMA only)
+    description: Use your approved regional HPC worker image. A non-RDMA pool gets an OKE image automatically.
+    visible:
+      eq: ["${pool_06_network}", RDMA]
+    required: true
+  pool_07_name:
+    type: string
+    title: Pool name
+    description: Stable name within the stack. Keep this name when changing the number of workers.
+    default: test-07
+    pattern: '^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$'
+    required: true
+  pool_07_network:
+    type: enum
+    title: Network
+    enum: [RDMA, Non-RDMA]
+    default: Non-RDMA
+    required: true
+  pool_07_ad:
+    type: oci:identity:availabilitydomain:name
+    title: Availability domain (optional)
+    description: Leave blank to use the deployment availability domain.
+    dependsOn:
+      compartmentId: "${compartment_ocid}"
+    required: false
+  pool_07_manual_shape:
+    type: boolean
+    title: Enter the shape name manually
+    description: Use this option if the OCI shape list is unavailable. The plan still checks your selection.
+    default: false
+  pool_07_shape:
+    type: oci:core:instanceshape:name
+    title: Worker shape
+    description: For Non-RDMA choose a CPU VM or bare-metal shape. RDMA requires a supported bare-metal shape. The plan checks OKE and the AD.
+    dependsOn:
+      compartmentId: "${compartment_ocid}"
+    visible:
+      not: ["${pool_07_manual_shape}"]
+    required: true
+  pool_07_shape_name:
+    type: string
+    title: Exact worker shape name
+    description: Enter the full OCI worker shape name as it appears in the OKE catalog.
+    pattern: '^(BM[.][A-Za-z0-9.]+|VM[.](Standard|Optimized)[A-Za-z0-9.]+)$'
+    visible: "${pool_07_manual_shape}"
+    required: true
+  pool_07_ocpus:
+    type: integer
+    title: OCPUs per Flex VM
+    description: OCPUs for one worker, not the whole pool. Enter a value for a Flex VM. Leave blank for a fixed shape.
+    minimum: 1
+    multipleOf: 1
+    required: false
+    visible:
+      eq: ["${pool_07_network}", Non-RDMA]
+  pool_07_memory_in_gbs:
+    type: integer
+    title: Memory per Flex VM (GB)
+    description: Total RAM for one worker in GB. Enter a value for a Flex VM. Leave blank for a fixed shape.
+    minimum: 1
+    multipleOf: 1
+    required: false
+    visible:
+      eq: ["${pool_07_network}", Non-RDMA]
+  pool_07_workers:
+    type: integer
+    title: Workers in this pool
+    description: Use 1 for a local inference comparison, or 0 to keep this pool without running workers.
+    minimum: 0
+    maximum: 64
+    multipleOf: 1
+    default: 1
+    required: true
+  pool_07_image_ocid:
+    type: string
+    title: Pinned HPC image OCID (RDMA only)
+    description: Use your approved regional HPC worker image. A non-RDMA pool gets an OKE image automatically.
+    visible:
+      eq: ["${pool_07_network}", RDMA]
+    required: true
+  pool_08_name:
+    type: string
+    title: Pool name
+    description: Stable name within the stack. Keep this name when changing the number of workers.
+    default: test-08
+    pattern: '^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$'
+    required: true
+  pool_08_network:
+    type: enum
+    title: Network
+    enum: [RDMA, Non-RDMA]
+    default: Non-RDMA
+    required: true
+  pool_08_ad:
+    type: oci:identity:availabilitydomain:name
+    title: Availability domain (optional)
+    description: Leave blank to use the deployment availability domain.
+    dependsOn:
+      compartmentId: "${compartment_ocid}"
+    required: false
+  pool_08_manual_shape:
+    type: boolean
+    title: Enter the shape name manually
+    description: Use this option if the OCI shape list is unavailable. The plan still checks your selection.
+    default: false
+  pool_08_shape:
+    type: oci:core:instanceshape:name
+    title: Worker shape
+    description: For Non-RDMA choose a CPU VM or bare-metal shape. RDMA requires a supported bare-metal shape. The plan checks OKE and the AD.
+    dependsOn:
+      compartmentId: "${compartment_ocid}"
+    visible:
+      not: ["${pool_08_manual_shape}"]
+    required: true
+  pool_08_shape_name:
+    type: string
+    title: Exact worker shape name
+    description: Enter the full OCI worker shape name as it appears in the OKE catalog.
+    pattern: '^(BM[.][A-Za-z0-9.]+|VM[.](Standard|Optimized)[A-Za-z0-9.]+)$'
+    visible: "${pool_08_manual_shape}"
+    required: true
+  pool_08_ocpus:
+    type: integer
+    title: OCPUs per Flex VM
+    description: OCPUs for one worker, not the whole pool. Enter a value for a Flex VM. Leave blank for a fixed shape.
+    minimum: 1
+    multipleOf: 1
+    required: false
+    visible:
+      eq: ["${pool_08_network}", Non-RDMA]
+  pool_08_memory_in_gbs:
+    type: integer
+    title: Memory per Flex VM (GB)
+    description: Total RAM for one worker in GB. Enter a value for a Flex VM. Leave blank for a fixed shape.
+    minimum: 1
+    multipleOf: 1
+    required: false
+    visible:
+      eq: ["${pool_08_network}", Non-RDMA]
+  pool_08_workers:
+    type: integer
+    title: Workers in this pool
+    description: Use 1 for a local inference comparison, or 0 to keep this pool without running workers.
+    minimum: 0
+    maximum: 64
+    multipleOf: 1
+    default: 1
+    required: true
+  pool_08_image_ocid:
+    type: string
+    title: Pinned HPC image OCID (RDMA only)
+    description: Use your approved regional HPC worker image. A non-RDMA pool gets an OKE image automatically.
+    visible:
+      eq: ["${pool_08_network}", RDMA]
+    required: true
+  pool_09_name:
+    type: string
+    title: Pool name
+    description: Stable name within the stack. Keep this name when changing the number of workers.
+    default: test-09
+    pattern: '^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$'
+    required: true
+  pool_09_network:
+    type: enum
+    title: Network
+    enum: [RDMA, Non-RDMA]
+    default: Non-RDMA
+    required: true
+  pool_09_ad:
+    type: oci:identity:availabilitydomain:name
+    title: Availability domain (optional)
+    description: Leave blank to use the deployment availability domain.
+    dependsOn:
+      compartmentId: "${compartment_ocid}"
+    required: false
+  pool_09_manual_shape:
+    type: boolean
+    title: Enter the shape name manually
+    description: Use this option if the OCI shape list is unavailable. The plan still checks your selection.
+    default: false
+  pool_09_shape:
+    type: oci:core:instanceshape:name
+    title: Worker shape
+    description: For Non-RDMA choose a CPU VM or bare-metal shape. RDMA requires a supported bare-metal shape. The plan checks OKE and the AD.
+    dependsOn:
+      compartmentId: "${compartment_ocid}"
+    visible:
+      not: ["${pool_09_manual_shape}"]
+    required: true
+  pool_09_shape_name:
+    type: string
+    title: Exact worker shape name
+    description: Enter the full OCI worker shape name as it appears in the OKE catalog.
+    pattern: '^(BM[.][A-Za-z0-9.]+|VM[.](Standard|Optimized)[A-Za-z0-9.]+)$'
+    visible: "${pool_09_manual_shape}"
+    required: true
+  pool_09_ocpus:
+    type: integer
+    title: OCPUs per Flex VM
+    description: OCPUs for one worker, not the whole pool. Enter a value for a Flex VM. Leave blank for a fixed shape.
+    minimum: 1
+    multipleOf: 1
+    required: false
+    visible:
+      eq: ["${pool_09_network}", Non-RDMA]
+  pool_09_memory_in_gbs:
+    type: integer
+    title: Memory per Flex VM (GB)
+    description: Total RAM for one worker in GB. Enter a value for a Flex VM. Leave blank for a fixed shape.
+    minimum: 1
+    multipleOf: 1
+    required: false
+    visible:
+      eq: ["${pool_09_network}", Non-RDMA]
+  pool_09_workers:
+    type: integer
+    title: Workers in this pool
+    description: Use 1 for a local inference comparison, or 0 to keep this pool without running workers.
+    minimum: 0
+    maximum: 64
+    multipleOf: 1
+    default: 1
+    required: true
+  pool_09_image_ocid:
+    type: string
+    title: Pinned HPC image OCID (RDMA only)
+    description: Use your approved regional HPC worker image. A non-RDMA pool gets an OKE image automatically.
+    visible:
+      eq: ["${pool_09_network}", RDMA]
+    required: true
+  pool_10_name:
+    type: string
+    title: Pool name
+    description: Stable name within the stack. Keep this name when changing the number of workers.
+    default: test-10
+    pattern: '^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$'
+    required: true
+  pool_10_network:
+    type: enum
+    title: Network
+    enum: [RDMA, Non-RDMA]
+    default: Non-RDMA
+    required: true
+  pool_10_ad:
+    type: oci:identity:availabilitydomain:name
+    title: Availability domain (optional)
+    description: Leave blank to use the deployment availability domain.
+    dependsOn:
+      compartmentId: "${compartment_ocid}"
+    required: false
+  pool_10_manual_shape:
+    type: boolean
+    title: Enter the shape name manually
+    description: Use this option if the OCI shape list is unavailable. The plan still checks your selection.
+    default: false
+  pool_10_shape:
+    type: oci:core:instanceshape:name
+    title: Worker shape
+    description: For Non-RDMA choose a CPU VM or bare-metal shape. RDMA requires a supported bare-metal shape. The plan checks OKE and the AD.
+    dependsOn:
+      compartmentId: "${compartment_ocid}"
+    visible:
+      not: ["${pool_10_manual_shape}"]
+    required: true
+  pool_10_shape_name:
+    type: string
+    title: Exact worker shape name
+    description: Enter the full OCI worker shape name as it appears in the OKE catalog.
+    pattern: '^(BM[.][A-Za-z0-9.]+|VM[.](Standard|Optimized)[A-Za-z0-9.]+)$'
+    visible: "${pool_10_manual_shape}"
+    required: true
+  pool_10_ocpus:
+    type: integer
+    title: OCPUs per Flex VM
+    description: OCPUs for one worker, not the whole pool. Enter a value for a Flex VM. Leave blank for a fixed shape.
+    minimum: 1
+    multipleOf: 1
+    required: false
+    visible:
+      eq: ["${pool_10_network}", Non-RDMA]
+  pool_10_memory_in_gbs:
+    type: integer
+    title: Memory per Flex VM (GB)
+    description: Total RAM for one worker in GB. Enter a value for a Flex VM. Leave blank for a fixed shape.
+    minimum: 1
+    multipleOf: 1
+    required: false
+    visible:
+      eq: ["${pool_10_network}", Non-RDMA]
+  pool_10_workers:
+    type: integer
+    title: Workers in this pool
+    description: Use 1 for a local inference comparison, or 0 to keep this pool without running workers.
+    minimum: 0
+    maximum: 64
+    multipleOf: 1
+    default: 1
+    required: true
+  pool_10_image_ocid:
+    type: string
+    title: Pinned HPC image OCID (RDMA only)
+    description: Use your approved regional HPC worker image. A non-RDMA pool gets an OKE image automatically.
+    visible:
+      eq: ["${pool_10_network}", RDMA]
+    required: true
+  pool_11_name:
+    type: string
+    title: Pool name
+    description: Stable name within the stack. Keep this name when changing the number of workers.
+    default: test-11
+    pattern: '^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$'
+    required: true
+  pool_11_network:
+    type: enum
+    title: Network
+    enum: [RDMA, Non-RDMA]
+    default: Non-RDMA
+    required: true
+  pool_11_ad:
+    type: oci:identity:availabilitydomain:name
+    title: Availability domain (optional)
+    description: Leave blank to use the deployment availability domain.
+    dependsOn:
+      compartmentId: "${compartment_ocid}"
+    required: false
+  pool_11_manual_shape:
+    type: boolean
+    title: Enter the shape name manually
+    description: Use this option if the OCI shape list is unavailable. The plan still checks your selection.
+    default: false
+  pool_11_shape:
+    type: oci:core:instanceshape:name
+    title: Worker shape
+    description: For Non-RDMA choose a CPU VM or bare-metal shape. RDMA requires a supported bare-metal shape. The plan checks OKE and the AD.
+    dependsOn:
+      compartmentId: "${compartment_ocid}"
+    visible:
+      not: ["${pool_11_manual_shape}"]
+    required: true
+  pool_11_shape_name:
+    type: string
+    title: Exact worker shape name
+    description: Enter the full OCI worker shape name as it appears in the OKE catalog.
+    pattern: '^(BM[.][A-Za-z0-9.]+|VM[.](Standard|Optimized)[A-Za-z0-9.]+)$'
+    visible: "${pool_11_manual_shape}"
+    required: true
+  pool_11_ocpus:
+    type: integer
+    title: OCPUs per Flex VM
+    description: OCPUs for one worker, not the whole pool. Enter a value for a Flex VM. Leave blank for a fixed shape.
+    minimum: 1
+    multipleOf: 1
+    required: false
+    visible:
+      eq: ["${pool_11_network}", Non-RDMA]
+  pool_11_memory_in_gbs:
+    type: integer
+    title: Memory per Flex VM (GB)
+    description: Total RAM for one worker in GB. Enter a value for a Flex VM. Leave blank for a fixed shape.
+    minimum: 1
+    multipleOf: 1
+    required: false
+    visible:
+      eq: ["${pool_11_network}", Non-RDMA]
+  pool_11_workers:
+    type: integer
+    title: Workers in this pool
+    description: Use 1 for a local inference comparison, or 0 to keep this pool without running workers.
+    minimum: 0
+    maximum: 64
+    multipleOf: 1
+    default: 1
+    required: true
+  pool_11_image_ocid:
+    type: string
+    title: Pinned HPC image OCID (RDMA only)
+    description: Use your approved regional HPC worker image. A non-RDMA pool gets an OKE image automatically.
+    visible:
+      eq: ["${pool_11_network}", RDMA]
+    required: true
+  pool_12_name:
+    type: string
+    title: Pool name
+    description: Stable name within the stack. Keep this name when changing the number of workers.
+    default: test-12
+    pattern: '^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$'
+    required: true
+  pool_12_network:
+    type: enum
+    title: Network
+    enum: [RDMA, Non-RDMA]
+    default: Non-RDMA
+    required: true
+  pool_12_ad:
+    type: oci:identity:availabilitydomain:name
+    title: Availability domain (optional)
+    description: Leave blank to use the deployment availability domain.
+    dependsOn:
+      compartmentId: "${compartment_ocid}"
+    required: false
+  pool_12_manual_shape:
+    type: boolean
+    title: Enter the shape name manually
+    description: Use this option if the OCI shape list is unavailable. The plan still checks your selection.
+    default: false
+  pool_12_shape:
+    type: oci:core:instanceshape:name
+    title: Worker shape
+    description: For Non-RDMA choose a CPU VM or bare-metal shape. RDMA requires a supported bare-metal shape. The plan checks OKE and the AD.
+    dependsOn:
+      compartmentId: "${compartment_ocid}"
+    visible:
+      not: ["${pool_12_manual_shape}"]
+    required: true
+  pool_12_shape_name:
+    type: string
+    title: Exact worker shape name
+    description: Enter the full OCI worker shape name as it appears in the OKE catalog.
+    pattern: '^(BM[.][A-Za-z0-9.]+|VM[.](Standard|Optimized)[A-Za-z0-9.]+)$'
+    visible: "${pool_12_manual_shape}"
+    required: true
+  pool_12_ocpus:
+    type: integer
+    title: OCPUs per Flex VM
+    description: OCPUs for one worker, not the whole pool. Enter a value for a Flex VM. Leave blank for a fixed shape.
+    minimum: 1
+    multipleOf: 1
+    required: false
+    visible:
+      eq: ["${pool_12_network}", Non-RDMA]
+  pool_12_memory_in_gbs:
+    type: integer
+    title: Memory per Flex VM (GB)
+    description: Total RAM for one worker in GB. Enter a value for a Flex VM. Leave blank for a fixed shape.
+    minimum: 1
+    multipleOf: 1
+    required: false
+    visible:
+      eq: ["${pool_12_network}", Non-RDMA]
+  pool_12_workers:
+    type: integer
+    title: Workers in this pool
+    description: Use 1 for a local inference comparison, or 0 to keep this pool without running workers.
+    minimum: 0
+    maximum: 64
+    multipleOf: 1
+    default: 1
+    required: true
+  pool_12_image_ocid:
+    type: string
+    title: Pinned HPC image OCID (RDMA only)
+    description: Use your approved regional HPC worker image. A non-RDMA pool gets an OKE image automatically.
+    visible:
+      eq: ["${pool_12_network}", RDMA]
+    required: true
+  pool_13_name:
+    type: string
+    title: Pool name
+    description: Stable name within the stack. Keep this name when changing the number of workers.
+    default: test-13
+    pattern: '^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$'
+    required: true
+  pool_13_network:
+    type: enum
+    title: Network
+    enum: [RDMA, Non-RDMA]
+    default: Non-RDMA
+    required: true
+  pool_13_ad:
+    type: oci:identity:availabilitydomain:name
+    title: Availability domain (optional)
+    description: Leave blank to use the deployment availability domain.
+    dependsOn:
+      compartmentId: "${compartment_ocid}"
+    required: false
+  pool_13_manual_shape:
+    type: boolean
+    title: Enter the shape name manually
+    description: Use this option if the OCI shape list is unavailable. The plan still checks your selection.
+    default: false
+  pool_13_shape:
+    type: oci:core:instanceshape:name
+    title: Worker shape
+    description: For Non-RDMA choose a CPU VM or bare-metal shape. RDMA requires a supported bare-metal shape. The plan checks OKE and the AD.
+    dependsOn:
+      compartmentId: "${compartment_ocid}"
+    visible:
+      not: ["${pool_13_manual_shape}"]
+    required: true
+  pool_13_shape_name:
+    type: string
+    title: Exact worker shape name
+    description: Enter the full OCI worker shape name as it appears in the OKE catalog.
+    pattern: '^(BM[.][A-Za-z0-9.]+|VM[.](Standard|Optimized)[A-Za-z0-9.]+)$'
+    visible: "${pool_13_manual_shape}"
+    required: true
+  pool_13_ocpus:
+    type: integer
+    title: OCPUs per Flex VM
+    description: OCPUs for one worker, not the whole pool. Enter a value for a Flex VM. Leave blank for a fixed shape.
+    minimum: 1
+    multipleOf: 1
+    required: false
+    visible:
+      eq: ["${pool_13_network}", Non-RDMA]
+  pool_13_memory_in_gbs:
+    type: integer
+    title: Memory per Flex VM (GB)
+    description: Total RAM for one worker in GB. Enter a value for a Flex VM. Leave blank for a fixed shape.
+    minimum: 1
+    multipleOf: 1
+    required: false
+    visible:
+      eq: ["${pool_13_network}", Non-RDMA]
+  pool_13_workers:
+    type: integer
+    title: Workers in this pool
+    description: Use 1 for a local inference comparison, or 0 to keep this pool without running workers.
+    minimum: 0
+    maximum: 64
+    multipleOf: 1
+    default: 1
+    required: true
+  pool_13_image_ocid:
+    type: string
+    title: Pinned HPC image OCID (RDMA only)
+    description: Use your approved regional HPC worker image. A non-RDMA pool gets an OKE image automatically.
+    visible:
+      eq: ["${pool_13_network}", RDMA]
+    required: true
+  pool_14_name:
+    type: string
+    title: Pool name
+    description: Stable name within the stack. Keep this name when changing the number of workers.
+    default: test-14
+    pattern: '^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$'
+    required: true
+  pool_14_network:
+    type: enum
+    title: Network
+    enum: [RDMA, Non-RDMA]
+    default: Non-RDMA
+    required: true
+  pool_14_ad:
+    type: oci:identity:availabilitydomain:name
+    title: Availability domain (optional)
+    description: Leave blank to use the deployment availability domain.
+    dependsOn:
+      compartmentId: "${compartment_ocid}"
+    required: false
+  pool_14_manual_shape:
+    type: boolean
+    title: Enter the shape name manually
+    description: Use this option if the OCI shape list is unavailable. The plan still checks your selection.
+    default: false
+  pool_14_shape:
+    type: oci:core:instanceshape:name
+    title: Worker shape
+    description: For Non-RDMA choose a CPU VM or bare-metal shape. RDMA requires a supported bare-metal shape. The plan checks OKE and the AD.
+    dependsOn:
+      compartmentId: "${compartment_ocid}"
+    visible:
+      not: ["${pool_14_manual_shape}"]
+    required: true
+  pool_14_shape_name:
+    type: string
+    title: Exact worker shape name
+    description: Enter the full OCI worker shape name as it appears in the OKE catalog.
+    pattern: '^(BM[.][A-Za-z0-9.]+|VM[.](Standard|Optimized)[A-Za-z0-9.]+)$'
+    visible: "${pool_14_manual_shape}"
+    required: true
+  pool_14_ocpus:
+    type: integer
+    title: OCPUs per Flex VM
+    description: OCPUs for one worker, not the whole pool. Enter a value for a Flex VM. Leave blank for a fixed shape.
+    minimum: 1
+    multipleOf: 1
+    required: false
+    visible:
+      eq: ["${pool_14_network}", Non-RDMA]
+  pool_14_memory_in_gbs:
+    type: integer
+    title: Memory per Flex VM (GB)
+    description: Total RAM for one worker in GB. Enter a value for a Flex VM. Leave blank for a fixed shape.
+    minimum: 1
+    multipleOf: 1
+    required: false
+    visible:
+      eq: ["${pool_14_network}", Non-RDMA]
+  pool_14_workers:
+    type: integer
+    title: Workers in this pool
+    description: Use 1 for a local inference comparison, or 0 to keep this pool without running workers.
+    minimum: 0
+    maximum: 64
+    multipleOf: 1
+    default: 1
+    required: true
+  pool_14_image_ocid:
+    type: string
+    title: Pinned HPC image OCID (RDMA only)
+    description: Use your approved regional HPC worker image. A non-RDMA pool gets an OKE image automatically.
+    visible:
+      eq: ["${pool_14_network}", RDMA]
+    required: true
+  pool_15_name:
+    type: string
+    title: Pool name
+    description: Stable name within the stack. Keep this name when changing the number of workers.
+    default: test-15
+    pattern: '^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$'
+    required: true
+  pool_15_network:
+    type: enum
+    title: Network
+    enum: [RDMA, Non-RDMA]
+    default: Non-RDMA
+    required: true
+  pool_15_ad:
+    type: oci:identity:availabilitydomain:name
+    title: Availability domain (optional)
+    description: Leave blank to use the deployment availability domain.
+    dependsOn:
+      compartmentId: "${compartment_ocid}"
+    required: false
+  pool_15_manual_shape:
+    type: boolean
+    title: Enter the shape name manually
+    description: Use this option if the OCI shape list is unavailable. The plan still checks your selection.
+    default: false
+  pool_15_shape:
+    type: oci:core:instanceshape:name
+    title: Worker shape
+    description: For Non-RDMA choose a CPU VM or bare-metal shape. RDMA requires a supported bare-metal shape. The plan checks OKE and the AD.
+    dependsOn:
+      compartmentId: "${compartment_ocid}"
+    visible:
+      not: ["${pool_15_manual_shape}"]
+    required: true
+  pool_15_shape_name:
+    type: string
+    title: Exact worker shape name
+    description: Enter the full OCI worker shape name as it appears in the OKE catalog.
+    pattern: '^(BM[.][A-Za-z0-9.]+|VM[.](Standard|Optimized)[A-Za-z0-9.]+)$'
+    visible: "${pool_15_manual_shape}"
+    required: true
+  pool_15_ocpus:
+    type: integer
+    title: OCPUs per Flex VM
+    description: OCPUs for one worker, not the whole pool. Enter a value for a Flex VM. Leave blank for a fixed shape.
+    minimum: 1
+    multipleOf: 1
+    required: false
+    visible:
+      eq: ["${pool_15_network}", Non-RDMA]
+  pool_15_memory_in_gbs:
+    type: integer
+    title: Memory per Flex VM (GB)
+    description: Total RAM for one worker in GB. Enter a value for a Flex VM. Leave blank for a fixed shape.
+    minimum: 1
+    multipleOf: 1
+    required: false
+    visible:
+      eq: ["${pool_15_network}", Non-RDMA]
+  pool_15_workers:
+    type: integer
+    title: Workers in this pool
+    description: Use 1 for a local inference comparison, or 0 to keep this pool without running workers.
+    minimum: 0
+    maximum: 64
+    multipleOf: 1
+    default: 1
+    required: true
+  pool_15_image_ocid:
+    type: string
+    title: Pinned HPC image OCID (RDMA only)
+    description: Use your approved regional HPC worker image. A non-RDMA pool gets an OKE image automatically.
+    visible:
+      eq: ["${pool_15_network}", RDMA]
+    required: true
+  pool_16_name:
+    type: string
+    title: Pool name
+    description: Stable name within the stack. Keep this name when changing the number of workers.
+    default: test-16
+    pattern: '^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$'
+    required: true
+  pool_16_network:
+    type: enum
+    title: Network
+    enum: [RDMA, Non-RDMA]
+    default: Non-RDMA
+    required: true
+  pool_16_ad:
+    type: oci:identity:availabilitydomain:name
+    title: Availability domain (optional)
+    description: Leave blank to use the deployment availability domain.
+    dependsOn:
+      compartmentId: "${compartment_ocid}"
+    required: false
+  pool_16_manual_shape:
+    type: boolean
+    title: Enter the shape name manually
+    description: Use this option if the OCI shape list is unavailable. The plan still checks your selection.
+    default: false
+  pool_16_shape:
+    type: oci:core:instanceshape:name
+    title: Worker shape
+    description: For Non-RDMA choose a CPU VM or bare-metal shape. RDMA requires a supported bare-metal shape. The plan checks OKE and the AD.
+    dependsOn:
+      compartmentId: "${compartment_ocid}"
+    visible:
+      not: ["${pool_16_manual_shape}"]
+    required: true
+  pool_16_shape_name:
+    type: string
+    title: Exact worker shape name
+    description: Enter the full OCI worker shape name as it appears in the OKE catalog.
+    pattern: '^(BM[.][A-Za-z0-9.]+|VM[.](Standard|Optimized)[A-Za-z0-9.]+)$'
+    visible: "${pool_16_manual_shape}"
+    required: true
+  pool_16_ocpus:
+    type: integer
+    title: OCPUs per Flex VM
+    description: OCPUs for one worker, not the whole pool. Enter a value for a Flex VM. Leave blank for a fixed shape.
+    minimum: 1
+    multipleOf: 1
+    required: false
+    visible:
+      eq: ["${pool_16_network}", Non-RDMA]
+  pool_16_memory_in_gbs:
+    type: integer
+    title: Memory per Flex VM (GB)
+    description: Total RAM for one worker in GB. Enter a value for a Flex VM. Leave blank for a fixed shape.
+    minimum: 1
+    multipleOf: 1
+    required: false
+    visible:
+      eq: ["${pool_16_network}", Non-RDMA]
+  pool_16_workers:
+    type: integer
+    title: Workers in this pool
+    description: Use 1 for a local inference comparison, or 0 to keep this pool without running workers.
+    minimum: 0
+    maximum: 64
+    multipleOf: 1
+    default: 1
+    required: true
+  pool_16_image_ocid:
+    type: string
+    title: Pinned HPC image OCID (RDMA only)
+    description: Use your approved regional HPC worker image. A non-RDMA pool gets an OKE image automatically.
+    visible:
+      eq: ["${pool_16_network}", RDMA]
+    required: true
+# END NATIVE POOL FIELDS
   tenancy_ocid:
     type: oci:identity:tenancy:id
     title: Tenancy
@@ -97,15 +1519,23 @@ variables:
     description: Short lowercase name used for resources and the Control Center approval
       phrase.
     pattern: ^[a-z][a-z0-9-]{2,23}$
-    default: oke-rdma
+    default: oke-hpc
+    required: true
+  workload_namespace:
+    type: enum
+    title: Workload namespace
+    description: Use hpc-workloads for a new stack. When updating a running stack, keep the namespace already used by its operator.
+    enum:
+    - hpc-workloads
+    - rdma-workloads
+    default: hpc-workloads
     required: true
   availability_domain:
     type: oci:identity:availabilitydomain:name
     title: Availability domain
-    description: Select the AD in which the Compute Cluster and the CPU RDMA shape
-      are available.
+    description: Default AD for workload node pools. Choose one that offers your selected shapes.
     dependsOn:
-      compartmentId: compartment_ocid
+      compartmentId: "${compartment_ocid}"
     required: true
   bastion_client_cidr:
     type: string
@@ -148,16 +1578,14 @@ variables:
   kubernetes_version:
     type: oci:kubernetes:versions:id
     title: OKE Kubernetes version
-    description: Select the full OKE patch. The quickstart derives the Kubernetes
-      minor, Ubuntu repository path and compatible Oracle Ubuntu OKE node package
-      automatically.
+    description: Select the full OKE patch. The stack looks up compatible OKE worker images for each non-RDMA pool.
     dependsOn:
       compartmentId: compartment_ocid
       clusterOptionId: oke_cluster_option_id
     required: true
   ubuntu_release:
     type: enum
-    title: Ubuntu release used by the HPC custom image
+    title: Ubuntu release used by your RDMA custom images
     enum:
     - ubuntu-noble
     - ubuntu-jammy
@@ -165,38 +1593,116 @@ variables:
     description: 'Ubuntu 24.04 Noble or Ubuntu 22.04 Jammy. Oracle compatibility matrix:
       https://docs.oracle.com/en-us/iaas/Content/ContEng/Concepts/contengCompatibilitymatrix_topic.htm'
     required: true
+  other_cpu_arch:
+    type: enum
+    title: Architecture for Other CPU bare metal
+    description: Only used with Other; the three presets select the architecture for you.
+    enum: [X86_64, AARCH64]
+    default: X86_64
+  worker_profile:
+    type: enum
+    title: Pool 1 network
+    description: Network for the first workload pool. Set each additional pool in its own section.
+    enum: [Non-RDMA, RDMA]
+    default: Non-RDMA
+    required: true
+  additional_worker_pools:
+    type: text
+    multiline: true
+    title: Additional worker pools (JSON)
+    description: New deployments can leave this empty object unchanged. Keep the entries from any existing deployment. For new pools use the numbered sections above.
+    default: '{}'
   hpc_custom_image_ocid:
     type: string
-    title: Ubuntu HPC custom image OCID
-    description: Paste the OCID of the approved Ubuntu HPC custom image. It must contain
-      the compatible RDMA/OFED stack and Oracle Cloud Agent. Terraform validates image/shape/AD
-      compatibility but cannot prove OFED readiness.
-    pattern: ^ocid1\.image\..+$
-    required: true
+    title: Pinned HPC worker image OCID (RDMA only)
+    visible:
+      eq:
+        - ${worker_profile}
+        - RDMA
+    description: Leave empty for Non-RDMA. The plan selects and pins the compatible CPU OKE image.
+    required: false
+  primary_manual_shape:
+    type: boolean
+    title: Enter the shape name manually
+    description: Select this if the shape list shows an error. Terraform still checks OKE, the image and your AD.
+    default: false
   node_shape:
     type: oci:core:instanceshape:name
-    title: CPU RDMA bare-metal shape
-    description: Choose a CPU-only shape that supports RDMA and Compute Clusters.
-      Terraform rejects shapes whose live catalog entry has no RDMA ports or has GPUs.
-    default: BM.Optimized3.36
+    title: Pool 1 shape
+    description: Choose an OKE CPU VM or bare-metal shape for Non-RDMA. RDMA requires a supported bare-metal shape. The plan checks OKE and the AD.
+    default: VM.Standard.E5.Flex
     dependsOn:
-      compartmentId: compartment_ocid
+      compartmentId: "${compartment_ocid}"
+    visible:
+      not: ["${primary_manual_shape}"]
     required: true
+  primary_shape_name:
+    type: string
+    title: Exact worker shape name
+    description: Enter the full OCI worker shape name as it appears in the OKE catalog.
+    pattern: '^(BM[.][A-Za-z0-9.]+|VM[.](Standard|Optimized)[A-Za-z0-9.]+)$'
+    visible: "${primary_manual_shape}"
+    required: true
+  show_legacy_fabric_settings:
+    type: boolean
+    title: Show shared RDMA settings for RDMA pools defined in JSON
+    description: Only needed for RDMA pools in this advanced field. Does not create a pool.
+    visible:
+      not:
+        - eq: ["${additional_worker_pools}", "{}"]
+    default: false
   node_count:
     type: integer
-    title: RDMA workers
-    description: Zero pauses worker capacity; one is allowed. Cross-node RDMA validation requires two ready workers.
+    title: Workers in pool 1
+    description: Choose one worker for local CPU tests, two for a network comparison, or zero to pause worker capacity.
     minimum: 0
     maximum: 64
     multipleOf: 1
-    default: 2
+    default: 1
     required: true
   node_boot_volume_gbs:
     type: integer
     title: Worker boot volume GiB
+    description: New Oracle Linux standard workers expand root before joining OKE. Allow space for unpacked images and staged model shards.
     minimum: 50
     default: 100
     required: true
+  create_operations_pool:
+    type: boolean
+    title: Previous controller pool setting
+    visible: false
+    default: true
+  operations_node_count:
+    type: integer
+    title: Management worker nodes
+    description: Every cluster has this pool. Choose 1 worker or 2 for a second scheduling target during maintenance. Each uses 2 OCPUs and 16 GiB and stays provisioned when RDMA workers scale to zero.
+    minimum: 1
+    maximum: 2
+    multipleOf: 1
+    default: 1
+    required: true
+  operations_shape:
+    type: enum
+    title: Management worker shape
+    enum:
+    - VM.Standard.E4.Flex
+    - VM.Standard.E5.Flex
+    default: VM.Standard.E5.Flex
+    required: true
+  operations_os_version:
+    type: enum
+    title: Oracle Linux version for management nodes
+    enum:
+    - Oracle Linux 8
+    - Oracle Linux 9
+    default: Oracle Linux 8
+    required: true
+    description: Plan selects an x86 CPU OKE image for your Kubernetes patch, shape and availability domain. Apply pins that build for future scaling.
+  operations_image_ocid:
+    type: string
+    title: Previously saved controller image
+    visible: false
+    required: false
   vcn_cidr:
     type: string
     title: VCN CIDR
@@ -265,23 +1771,26 @@ variables:
   operator_boot_volume_gbs:
     type: integer
     title: Operator boot volume GiB
+    description: Space on the operator for image builds and results. Start at 100 GiB; existing stacks may retain their saved value.
     minimum: 50
-    default: 60
+    default: 100
     required: true
   operator_image_ocid:
     type: oci:core:image:id
     title: Approved operator image override
-    description: Select a specific approved Oracle Linux 9 image by name. Resource Manager
-      stores its OCID. For an existing stack, select the image already recorded for
-      the operator; do not select a newer image during worker scaling.
+    description: Choose an Oracle Linux 9 image by name for the selected operator shape.
+      The stack pins this build. Keep the same image when resizing workers.
     dependsOn:
-      compartmentId: compartment_ocid
+      compartmentId: ${compartment_ocid}
+      shape: ${operator_shape}
+      operatingSystem: "Oracle Linux"
+      operatingSystemVersion: "9"
     required: true
   operator_bootstrap_generation:
     type: integer
     title: Operator bootstrap generation
     description: Increment only when intentionally replacing the private operator
-      VM to install a new packaged Control Center payload.
+      VM and its pinned first-boot bundle. A package-only update preserves the existing bootstrap bundle.
     minimum: 1
     default: 1
     required: true
@@ -307,15 +1816,15 @@ variables:
       expiry.
   capacity_stack_ocid:
     type: string
-    title: Owning Resource Manager stack OCID
+    title: Owning Resource Manager stack OCID (optional)
     default: ''
-    description: Optional. Enables reviewed scaling through this stack. The switches below
-      control creation of its IAM policies. Create the
-      stack without Apply, then enter its OCID before initial Apply. Leave empty to
-      keep scaling disabled.
+    required: false
+    description: Links the Control Center to this stack. Only an RDMA primary pool can enable the optional UI scaling policies. Manage non-RDMA worker counts in the stack.
     pattern: ^$|^ocid1[.]ormstack[.][A-Za-z0-9._-]+$
   create_capacity_compartment_policy:
     type: boolean
+    visible:
+      eq: ["${worker_profile}", RDMA]
     title: Create compartment-level scaling policy
     default: true
     description: Used when the owning stack OCID is set. Clear to use externally supplied
@@ -323,6 +1832,8 @@ variables:
       Clearing an already managed policy plans its deletion; review the plan.
   create_capacity_tenancy_policy:
     type: boolean
+    visible:
+      eq: ["${worker_profile}", RDMA]
     title: Create tenancy-level scaling policy
     default: true
     description: Used when the owning stack OCID is set. Clear to use externally supplied
@@ -337,7 +1848,7 @@ variables:
     type: boolean
     title: Create baseline operator policy
     default: true
-    description: Clear when existing policies grant the operator OKE access, instance/agent inspection and payload object download. Disabling a resource already managed by this stack plans its deletion.
+    description: Clear when existing policies grant OKE access, instance/agent inspection, payload download and listing/creating OCIR repositories in this compartment. Disabling a resource already managed by this stack plans its deletion.
   create_nodepool_compute_cluster_policy:
     type: boolean
     title: Create OKE node-pool Compute Cluster policy
@@ -350,6 +1861,26 @@ variables:
     description: Required when Create operator dynamic group is cleared. Leave empty when creating a group. No IAM lookup is performed.
     pattern: ^$|^ocid1[.]dynamicgroup[.][A-Za-z0-9._-]+$
 outputs:
+  workload_pool_image_options:
+    type: map
+    title: Compatible OKE worker images and pin by non-RDMA pool
+    visible: true
+  workload_pool_targets:
+    type: map
+    title: Requested node pools, shapes and counts
+    visible: true
+  workload_pool_review:
+    type: copyableString
+    title: Workload pools and pinned images (JSON)
+    visible: true
+  operations_worker_image_name:
+    type: string
+    title: Management node OKE image
+    visible: true
+  operations_worker_image_id:
+    type: copyableString
+    title: Pinned management node image OCID
+    visible: true
   operator_ui_url_after_tunnel:
     type: link
     title: Open RDMA Control Center after Bastion tunnel
@@ -394,3 +1925,22 @@ outputs:
     type: string
     title: Derived Ubuntu OKE repository
     visible: true
+  shared_storage_binding:
+    type: copyableString
+    title: Kubernetes FSS binding (cluster administrator)
+    visible:
+      or:
+      - eq: ["${shared_storage}", Use an existing export]
+      - eq: ["${shared_storage}", Create a new file system]
+  shared_storage_check:
+    type: copyableString
+    title: Check shared storage from the operator
+    visible:
+      or:
+      - eq: ["${shared_storage}", Use an existing export]
+      - eq: ["${shared_storage}", Create a new file system]
+  shared_storage_prepare:
+    type: copyableString
+    title: Prepare new FSS export permissions from the operator
+    visible:
+      eq: ["${shared_storage}", Create a new file system]

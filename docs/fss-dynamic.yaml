@@ -1,0 +1,27 @@
+# Optional alternative to binding an existing export. Fill in all REPLACE values.
+# A cluster administrator applies this once after configuring CSI, IAM and network access.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: oke-hpc-fss
+provisioner: fss.csi.oraclecloud.com
+reclaimPolicy: Retain
+volumeBindingMode: Immediate
+parameters:
+  availabilityDomain: REPLACE_WITH_MOUNT_TARGET_AD
+  mountTargetOcid: REPLACE_WITH_EXISTING_MOUNT_TARGET_OCID
+  exportOptions: '[{"source":"REPLACE_WITH_WORKER_SUBNET_CIDR","access":"READ_WRITE","identitySquash":"ROOT","requirePrivilegedSourcePort":false}]'
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: hpc-fss
+  namespace: hpc-workloads
+spec:
+  storageClassName: oke-hpc-fss
+  accessModes:
+    - ReadWriteMany
+  volumeMode: Filesystem
+  resources:
+    requests:
+      storage: 50Gi

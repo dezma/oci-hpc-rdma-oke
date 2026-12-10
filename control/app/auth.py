@@ -12,7 +12,7 @@ def _expected_token() -> str:
     settings = load_settings()
     if settings.mode == "demo":
         return os.environ.get("HPC_CONTROL_DEMO_TOKEN", "demo")
-    token_file = Path(os.environ.get("HPC_CONTROL_TOKEN_FILE", "/etc/oke-rdma-control/admin.token"))
+    token_file = Path(os.environ.get("HPC_CONTROL_TOKEN_FILE", "/etc/oke-hpc-control/admin.token"))
     try:
         return token_file.read_text().strip()
     except OSError as exc:
@@ -29,7 +29,7 @@ def require_token(authorization: str | None = Header(default=None)) -> None:
 
 
 def require_metrics_token(authorization: str | None = Header(default=None)) -> None:
-    path = Path(os.environ.get('HPC_CONTROL_METRICS_TOKEN_FILE', '/etc/oke-rdma-control/metrics.token'))
+    path = Path(os.environ.get('HPC_CONTROL_METRICS_TOKEN_FILE', '/etc/oke-hpc-control/metrics.token'))
     if path.exists():
         try: expected = path.read_text().strip()
         except OSError: expected = ''
