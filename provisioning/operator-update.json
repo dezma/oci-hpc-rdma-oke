@@ -11,7 +11,9 @@
     ],
     "app/benchmark_api.py": [
       null,
-      "c098329a52e40ada00d87c2eff2cf9377d2e84be8d20d8a540b393de17b44c97"
+      "c098329a52e40ada00d87c2eff2cf9377d2e84be8d20d8a540b393de17b44c97",
+      "6266025c8fb70371aa16614c07188e197b6e4af6e40206be19998b4fb473cc1d",
+      "59248428783828c55f91f4e85a25e5604905ab51a3804be1a1ca47ebf91c63c6"
     ],
     "app/benchmark_imports.py": [
       null,
@@ -27,7 +29,8 @@
     ],
     "app/benchmarks.py": [
       null,
-      "766a5ba3f2980312518d372cd3a40208a451d80a8bc58b27ba719da901e52dfc"
+      "766a5ba3f2980312518d372cd3a40208a451d80a8bc58b27ba719da901e52dfc",
+      "20565416df05c65749006cfe18520261e27448e9839222e1de167a3d27b3cda6"
     ],
     "app/capacity.py": [
       "669ae7bb2e56cbef0c76d04f2d5ea4438060c0718de83342ae20864935e7dae5",
@@ -137,6 +140,10 @@
     "app/runtime_experiments.py": [
       null,
       "90c4eee7416dce4f3e36b685acaa4e610e58ae0e406bc5d62e00a976576cdc3e"
+    ],
+    "app/science_pools.py": [
+      null,
+      "d4f649b5b08fc8166a5d57ad31b0c4114f8e8436018500743f2d433570291763"
     ],
     "app/shape_comparison.py": [
       null,
@@ -276,11 +283,14 @@
     ],
     "web/app.js": [
       "e7bb89078f91215ad155b6004e2296d739401ec98ffee9be7b591bbb971c6b79",
-      "500d4c9742f98a6cb2c7da4e55759a2978249bdf47135d252544ef30818d9d3b"
+      "500d4c9742f98a6cb2c7da4e55759a2978249bdf47135d252544ef30818d9d3b",
+      "989f027a4edac1cf51d0f1148d0d2f1b038f722d08e4ae3914972be70e948bf4"
     ],
     "web/benchmarks.js": [
       null,
-      "60688546ccb94156b8606a14a12d839470fdb802f96c217a8c0d012d75557f7d"
+      "60688546ccb94156b8606a14a12d839470fdb802f96c217a8c0d012d75557f7d",
+      "7e41de72c6982f8ec4084ccc8ac8750d3f78a28c094c16be0351ef0f2a6fbb6a",
+      "941f167698aee3f1f3fa953f72d7d77b9b9b6b15a049609c06cd97ce079ce90b"
     ],
     "web/compare-pools.js": [
       null,
@@ -288,7 +298,9 @@
     ],
     "web/index.html": [
       "288e289a29ba2eedc75b9e0015c2aee7faae267d758f13e82b6e1cd025d1ff8f",
-      "194d00327e3921f04a2c7d27df2db25c5044f69468ce012b1ddd33d815e5e896"
+      "194d00327e3921f04a2c7d27df2db25c5044f69468ce012b1ddd33d815e5e896",
+      "ddc7e0b9bdc44c100a03e89ad7ec6f1fb02a769ba3d2d27b08d30ff2995eefa0",
+      "58f8227b3edf86b3272ae61b752c58bc202f76997b5e286e54eb020756fb77c5"
     ],
     "web/inference.js": [
       null,
@@ -310,6 +322,11 @@
       null,
       "219171fb0d2ef422040e974a9e5c77c6068b6e1e137c0df9614ecc4b01fb351b"
     ],
+    "web/science-pools.js": [
+      null,
+      "cf30cae88054f6fa489eff6ccfd4aade1e29e30a5488397bf057e00b37386cba",
+      "5b855d8d569b32d8fa154548606aa61c44253b63936be674ae94289f16651cfe"
+    ],
     "web/styles.css": [
       "9d7cb4da5c5af01b55e6714ea9a17956e7d5738cf2b205e982d7d78bde2826da",
       "0e43a5db4236f31c50d88a2cb32e06b053dbf49e5fbf568561f03b00f0caebe9"
@@ -322,11 +339,11 @@
   "replacement": {
     "app/__init__.py": "53daa7a1821cb4feb5e79983830df1600fa5f5e9050d14484ca5f447d1516eeb",
     "app/auth.py": "e46dd253ca4780ad14b2dd27d49aaa7cd7f0ac1ed7ec195dd8fcfd08c44365bc",
-    "app/benchmark_api.py": "c098329a52e40ada00d87c2eff2cf9377d2e84be8d20d8a540b393de17b44c97",
+    "app/benchmark_api.py": "59248428783828c55f91f4e85a25e5604905ab51a3804be1a1ca47ebf91c63c6",
     "app/benchmark_imports.py": "6d5a7f8f4ab6481268e4f8373a65ae406e979999a4c1d61c5597ddb676a55e7e",
     "app/benchmark_setup.py": "82c17deb33f9a96e2e9892a5a9ff8186933c4adb69ddbcbe30c1052a6793db3e",
     "app/benchmark_workers.py": "f5edfc8e489bc182d28a96db101747095abce4f38adb6ac9634d6e9eccd9306a",
-    "app/benchmarks.py": "766a5ba3f2980312518d372cd3a40208a451d80a8bc58b27ba719da901e52dfc",
+    "app/benchmarks.py": "20565416df05c65749006cfe18520261e27448e9839222e1de167a3d27b3cda6",
     "app/capacity.py": "45106ca45ac7516c3ecb5cab03bdca6b29ea0f2662060bdbe18597c6a9b325d1",
     "app/collection_failures.py": "0ed7475fcd3b10cd6ccad02e13daaf841da4d0f5f855ed59835995f57d737227",
     "app/config.py": "fcc80553047a61e4d23ae8ec923ceb10c2ff4b28470f06aac8c549440f3d56cb",
@@ -355,6 +372,7 @@
     "app/replacement.py": "47c7150bd023b61e19e0bb29c6de17b6254a48084fd3fdb55cc201212505104f",
     "app/replacement_guard.py": "777e96d6e7fe21ec7e7a956ca3b7862c8fa53e7346e231678952f3ca682b4139",
     "app/runtime_experiments.py": "90c4eee7416dce4f3e36b685acaa4e610e58ae0e406bc5d62e00a976576cdc3e",
+    "app/science_pools.py": "d4f649b5b08fc8166a5d57ad31b0c4114f8e8436018500743f2d433570291763",
     "app/shape_comparison.py": "9ce6193c7531ef7ec88a49a831501dcefa723eb3a3db7fb7fb290409b01a98ee",
     "app/shared_storage.py": "3ed9e35cb79c29bc42f3c447f9a2c077cabb97f8147acb78412f5a3d519f3591",
     "app/worker.py": "cc57c02a72f003a49dc578e2a6ce2924c20b0480289acea1d5ea10c5c873e820",
@@ -389,15 +407,16 @@
     "science/worker.sh": "ece2df7e1272728af49f254e1ca616b3824319a7c4fbbc3acb8e3fdf5fec8a3a",
     "validation/mpi_suite.py": "0607169ce6dd6d1b35fad421a5962dc87fa4253531d132e43cb981d4a991fbcb",
     "validation/test_rdma.py": "f8358dd74dc3f6e0ed894f55c7011e43fcd3a25570fe441ba24921b96b936ebb",
-    "web/app.js": "500d4c9742f98a6cb2c7da4e55759a2978249bdf47135d252544ef30818d9d3b",
-    "web/benchmarks.js": "60688546ccb94156b8606a14a12d839470fdb802f96c217a8c0d012d75557f7d",
+    "web/app.js": "989f027a4edac1cf51d0f1148d0d2f1b038f722d08e4ae3914972be70e948bf4",
+    "web/benchmarks.js": "941f167698aee3f1f3fa953f72d7d77b9b9b6b15a049609c06cd97ce079ce90b",
     "web/compare-pools.js": "917a471ae4e5411aee7b4efd2c74920a846cc14897469527b0cb0ead26f10365",
-    "web/index.html": "194d00327e3921f04a2c7d27df2db25c5044f69468ce012b1ddd33d815e5e896",
+    "web/index.html": "58f8227b3edf86b3272ae61b752c58bc202f76997b5e286e54eb020756fb77c5",
     "web/inference.js": "9e7d464c93b098c27b81c7ceec8dd14dcd0f00d630dae2b2a64b60b4954d6794",
     "web/node-pools.js": "4119fb947d08117450196a793489b7bd13428d058383e01541323fe3bb85a7fa",
     "web/pool-editor.js": "3be5e41d6071d764dd91bde1dbc5a4dcbc38ba3b2e1c8927137a901f8987299a",
     "web/pools.html": "c443b91b374a5ea55459ec2111344c32666cf0a0a00db2984fda6f7822c8ab92",
     "web/runtime-experiments.js": "219171fb0d2ef422040e974a9e5c77c6068b6e1e137c0df9614ecc4b01fb351b",
+    "web/science-pools.js": "5b855d8d569b32d8fa154548606aa61c44253b63936be674ae94289f16651cfe",
     "web/styles.css": "0e43a5db4236f31c50d88a2cb32e06b053dbf49e5fbf568561f03b00f0caebe9",
     "web/tunnel.js": "e8a2331081e0d15637e1a51da065e215c60d4a489aa4b3d7f2e80eb1ce03c709"
   }

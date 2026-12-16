@@ -31,7 +31,7 @@ def test_guide_commands_parse_and_local_links_resolve():
 
 
 def test_rdma_image_table_maps_each_release_to_an_importable_oci_file():
-    readme = (ROOT / 'README.md').read_text()
+    readme = (ROOT / 'docs/CUSTOM-IMAGES.md').read_text()
     for ubuntu, release in [('24.04', 'ubuntu-noble'), ('22.04', 'ubuntu-jammy')]:
         row = next(line for line in readme.splitlines() if line.startswith(f'| Ubuntu {ubuntu} HPC'))
         link = re.search(r'\]\((https://[^)]+)\)', row)
@@ -86,11 +86,11 @@ def test_documented_service_names_match_bootstrap():
 
 def test_one_registry_walkthrough_serves_standard_and_rdma_routes():
     docs = ROOT / 'docs'
-    assert sorted(p.name for p in docs.glob('*.md')) == ['OPERATOR-VM.md', 'UI.md']
-    anchor = 'OPERATOR-VM.md#prepare-images-and-pull-secrets'
+    assert all(p.name in (docs/'README.md').read_text() for p in docs.glob('*.md') if p.name != 'README.md')
+    anchor = 'IMAGE-PULL-SECRET.md#prepare-images-and-pull-secrets'
     for path in (ROOT / 'README.md', docs / 'UI.md'):
         assert anchor in path.read_text()
-    terminal = (docs / 'OPERATOR-VM.md').read_text()
+    terminal = (docs / 'IMAGE-PULL-SECRET.md').read_text()
     registry = re.search(r'^## Prepare images and pull secrets\n(.*?)(?=^## |\Z)', terminal, re.M | re.S).group(1)
     helper = 'provisioning/create-pull-secrets.py'
     assert (ROOT / helper).is_file() and (ROOT / 'workloads/standard-namespace.yaml').is_file()
@@ -108,7 +108,7 @@ def test_operator_first_login_points_to_a_shipped_guide():
 
 
 def test_existing_repository_example_only_publishes_after_namespace_lookup():
-    terminal = (ROOT/'docs/OPERATOR-VM.md').read_text()
+    terminal = (ROOT/'docs/IMAGE-PULL-SECRET.md').read_text()
     example = re.search(r'^#### Publish to an existing repository\n.*?^```bash\n(.*?)^```',
                         terminal, re.M | re.S)[1]
     # Exercise the actual copy/paste block with an operator from another tenancy.

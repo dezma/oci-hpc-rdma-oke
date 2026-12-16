@@ -69,20 +69,23 @@
 
   function showWorkload(app){
     if(app !== openWorkload) returnToReview = false;
+    if(openWorkload!==app)window.sciencePools?.invalidate();
     openWorkload = app;
     if(app === 'cavity' || app === 'copper'){
       const panel = node('panel-' + app);
       const settings = node('science-settings');
       // Both simulations use one form, including the option to run them together.
       if(settings.parentElement !== panel) panel.appendChild(settings);
-      if(scienceWorkload!==app){
-        scienceDrafts.set(scienceWorkload,{goal:val('goal'),pool:val('pool'),workers:selected.slice(),paths:val('paths')});
+      const switching=scienceWorkload!==app;
+      if(switching){
+        scienceDrafts.set(scienceWorkload,{scope:val('scope'),goal:val('goal'),pool:val('pool'),workers:selected.slice(),paths:val('paths')});
         const draft=scienceDrafts.get(app);
-        node('goal').value=draft?.goal||'';node('paths').value=draft?.paths||'auto';
+        node('scope').value=draft?.scope||'one';node('goal').value=draft?.goal||'';node('paths').value=draft?.paths||'auto';
         selected=draft?.workers||[];
+        scienceWorkload=app;
         drawScience(draft?.pool||'');
       }
-      const keepBoth = scienceWorkload === app && val('app') === 'both';
+      const keepBoth = !switching && val('app') === 'both';
       if(!keepBoth && val('app') !== app){
         node('app').value = app;
         settingsChanged();
@@ -188,6 +191,15 @@
     if(!allCatalog)return;
     const goal=val('goal'),transport=goal==='transport';
     if(transport)node('paths').value='auto';
+    node('scope-field').hidden=!goal;
+    const multi=Boolean(goal && val('scope')==='many');
+    window.sciencePools?.setup(multi ? allCatalog : null, scienceWorkload, goal);
+    if(multi){
+      catalog={...allCatalog,workers:[]};
+      for(const key of ['pool-step','science-fields','image-panel'])node(key).hidden=true;
+      invalidate();
+      return;
+    }
     node('pool-step').hidden=!goal;
     if(!goal)node('pool').value='';
     const workers=goal?poolWorkers(node('pool'),w=>(!transport||w.network!=='standard')&&eligible(w),goal==='local'?1:2,preferred):[];
@@ -247,9 +259,15 @@
         const pts=groups.filter(g=>g.transport===p||(p!=='local'&&g.transport==='local')).sort((a,b)=>a.nodes-b.nodes);
         const color=['#363f47','#80521c','#11666d'][i];
         return `<polyline fill="none" stroke="${color}" stroke-width="2" stroke-dasharray="${p==='tcp'?'6 4':'none'}" points="${pts.map(g=>x(g.nodes)+','+y(g.median)).join(' ')}"/>`+
-          pts.map(g=>`<circle cx="${x(g.nodes)}" cy="${y(g.median)}" r="3.5" fill="${color}"><title>${g.nodes} workers, ${g.transport}: ${num(g.median)} seconds</title></circle>`).join('');
+          pts.map(g=>`<circle cx="${x(g.nodes)}" cy="${y(g.median)}" r="3.5" fill="${color}"><title>${g.nodes} workers, ${caseSize(g.app,g.mode,g.nodes)}, ${g.transport}: ${num(g.median)} seconds</title></circle>`).join('');
       }).join('')+'</svg><p class="muted">Workers on horizontal axis · TCP dashed · RDMA solid · One-worker baseline uses local shared memory.</p>';
   }
+  function caseSize(app,mode,workers){
+    const scale=mode==='weak'?Number(workers):1;
+    const unit=app==='cavity'?'mesh':app==='copper'?'atom count':'case size';
+    return scale===1?'1× original '+unit:scale+'× original '+unit;
+  }
+  window.scienceCaseSize=caseSize;
   function measures(data){
     const sections=[...new Set(data.groups.map(g=>g.app+' '+g.mode))];
     return sections.map(key=>{
@@ -261,8 +279,8 @@
       return `<h3>${esc(names[app])} · ${mode==='strong'?'Fixed problem size':'Fixed work per worker'}</h3>`+
         (matched&&best.tcp_ratio?`<p><strong>RDMA vs TCP at ${best.nodes} workers:</strong> ${ratio(best.tcp_ratio)} (TCP seconds ÷ RDMA seconds).</p>`:'')+
         (scaled&&best.scaling_ratio?`<p><strong>${mode==='strong'?'Scaling on RDMA':'Time ratio as the problem grows'} from ${best.previous_nodes} to ${best.nodes} workers:</strong> ${ratio(best.scaling_ratio)}. ${mode==='weak'?'1.00× means the larger problem took the same time.':''}</p>`:'')+
-        chart(gs)+'<div class="bench-scroll"><table><caption>Solver timing by path</caption><thead><tr><th>Workers</th><th>Path</th><th>Passing trials</th><th>Median (s)</th><th>Range (s)</th><th>Worker-seconds</th></tr></thead><tbody>'+
-        gs.map(g=>`<tr><td>${g.nodes}</td><td>${esc(g.transport.toUpperCase())}</td><td>${g.samples}</td><td>${num(g.median)}</td><td>${num(g.minimum)} – ${num(g.maximum)}</td><td>${num(g.worker_seconds)}</td></tr>`).join('')+'</tbody></table></div>';
+        chart(gs)+'<div class="bench-scroll"><table><caption>Solver timing by path</caption><thead><tr><th>Workers</th><th>Total case size</th><th>Path</th><th>Passing trials</th><th>Median (s)</th><th>Range (s)</th><th>Worker-seconds</th></tr></thead><tbody>'+
+        gs.map(g=>`<tr><td>${g.nodes}</td><td>${caseSize(app,mode,g.nodes)}</td><td>${esc(g.transport.toUpperCase())}</td><td>${g.samples}</td><td>${num(g.median)}</td><td>${num(g.minimum)} – ${num(g.maximum)}</td><td>${num(g.worker_seconds)}</td></tr>`).join('')+'</tbody></table></div>';
     }).join('');
   }
   function result(data){
@@ -273,6 +291,13 @@
     const controls=data.imported?'':live?(data.state==='Stopping after trial'?'':'<button class="secondary" id="bench-stop">Stop after current trial</button>'):
         ['Interrupted','Cancelled','Failed'].includes(data.state)?'<label>Confirm environment to continue<input id="bench-again-name"></label><button class="secondary" id="bench-again">Check workers and continue missing trials</button>':'';
     box.hidden=false;
+    if(data.kind==='science-pools'){
+      const typed=box.querySelector('#bench-again-name')?.value;
+      box.innerHTML=window.sciencePools.results(data,live?controls:'');
+      if(typed && box.querySelector('#bench-again-name'))box.querySelector('#bench-again-name').value=typed;
+      for(const d of box.querySelectorAll('details'))d.open=opened.includes(d.dataset.section);
+      return;
+    }
     if(data.kind==='runtime-experiment'){box.innerHTML=window.vendorExperimentResults(data,live?controls:'');return;}
     if(data.kind==='pool-comparison'){
       const previous=box.dataset.comparison===id;
@@ -309,7 +334,7 @@
     try {
       const [hist,detail]=await Promise.all([api(base+'/runs'),id?api(base+'/runs/'+encodeURIComponent(id)):null]);
       if(epoch!==serial||!active())return;
-      const runLabel=h=>h.comparison_mode?({'ggml':'Compare pools · GGML only','vendor':'Compare pools · vendor improvement','vendor-q8':'Compare pools · vendor improvement (Q8_0)'}[h.comparison_mode] || 'Compare pools'):h.vendor?window.inferencePairLabel(h.vendor):h.apps.map(a=>names[a]||a).join(' + ');
+      const runLabel=h=>h.kind==='science-pools'?'Compare pools · '+h.apps.map(a=>names[a]).join(' + '):h.comparison_mode?({'ggml':'Compare pools · GGML only','vendor':'Compare pools · vendor improvement','vendor-q8':'Compare pools · vendor improvement (Q8_0)'}[h.comparison_mode] || 'Compare pools'):h.vendor?window.inferencePairLabel(h.vendor):h.apps.map(a=>names[a]||a).join(' + ');
       const candidates=hist.items.filter(h=>h.state==='Completed'&&h.shape);
       for(const [i,key] of ['compare-a','compare-b'].entries()){
         const el=node(key),before=el.value;el.replaceChildren(...candidates.map(h=>new Option(h.shape+' · '+runLabel(h)+' · '+time(h.created),h.id)));
@@ -364,7 +389,7 @@
   const infer=id=>document.getElementById('infer-'+id);
   infer('pool').onchange=drawInference;
   window.refreshInferencePools=drawInference;
-  for(const key of ['goal','paths'])node(key).addEventListener('change',()=>drawScience());
+  for(const key of ['goal','paths','scope'])node(key).addEventListener('change',()=>drawScience());
   node('pool').onchange=()=>{selected=[];drawScience();};
   node('include-controllers').onchange=()=>{drawScience();};
   node('pair').onclick=()=>{if(!catalog)return;const usable=catalog.workers.filter(eligible);
@@ -396,7 +421,7 @@
     if(attempt!==reviewEpoch||!active())return;
     if(JSON.stringify(form())!==JSON.stringify(f)){settingsChanged();return;}
     node('review').innerHTML=`<h3 id="bench-review-title">Review experiment</h3><p>${p.total} trials · ${esc(p.config.pool||catalog.workers[0]?.pool||'RDMA')} · ${esc(f.apps.map(a=>names[a]).join(' + '))} · ${f.steps} steps · ${f.repeats} repeat(s)</p>`+
-      f.sizes.map(n=>`<p><strong>${n} worker(s)</strong> · ${esc(f.nodes.slice(0,n).join(', '))} · ${n===1?'local':p.config.standard_only?'TCP':'RDMA and TCP'}</p>`).join('')+
+      f.sizes.map(n=>`<p><strong>${n} worker(s)</strong> · ${caseSize(f.apps.length===1?f.apps[0]:'both',f.mode,n)} · ${esc(f.nodes.slice(0,n).join(', '))} · ${n===1?'local':p.config.standard_only?'TCP':'RDMA and TCP'}</p>`).join('')+
       controllerNote(p.config)+(f.shared_pvc?'<p>Shared case PVC: '+esc(f.shared_pvc)+'</p>':'')+
       `<p>Up to ${Math.max(...f.sizes)*f.ranks} requested Kubernetes CPUs across the selected workers.</p><p class="bench-path">Science image: <code>${esc(p.config.image)}</code></p><label>Type ${esc(env.environment_name)} to start<input id="bench-confirm"></label><button type="button" id="bench-start">Start experiment</button><div id="bench-start-error" class="bench-feedback" data-state="error" role="alert" tabindex="-1"></div>`;
     reviewed={form:f,review:p.review};
@@ -483,7 +508,7 @@
   window.benchReset=()=>{
     for(const disclosure of document.querySelectorAll('#benchmarks .bench-disclosure')) disclosure.open=false;
     node('history-count').textContent='';clearResult();
-    showWorkload(null);scienceDrafts.clear();scienceWorkload='cavity';node('goal').value='';node('pool').replaceChildren();infer('pool').replaceChildren();node('pool-step').hidden=true;node('science-fields').hidden=true;node('image-panel').hidden=true;window.poolCompareReset?.();window.vendorExperimentReset?.();allCatalog=null;node('comparison').textContent='';window.inferenceReset?.();node('shared-pvc').value='';++placementEpoch;node('placement-panel').open=false;node('placement-result').textContent='';node('placement-check').disabled=false;++folderEpoch;directory='';resetPreview();node('folder-panel').hidden=true;node('folder-error').textContent='';clearTimeout(timer);++serial;catalog=null;selected=[];node('include-controllers').checked=false;invalidate();editing=false;returnToReview=false;node('image-status').textContent='';syncImageRequirement();fingerprint='';};
+    showWorkload(null);window.sciencePools?.reset();node('scope').value='one';node('scope-field').hidden=true;scienceDrafts.clear();scienceWorkload='cavity';node('goal').value='';node('pool').replaceChildren();infer('pool').replaceChildren();node('pool-step').hidden=true;node('science-fields').hidden=true;node('image-panel').hidden=true;window.poolCompareReset?.();window.vendorExperimentReset?.();allCatalog=null;node('comparison').textContent='';window.inferenceReset?.();node('shared-pvc').value='';++placementEpoch;node('placement-panel').open=false;node('placement-result').textContent='';node('placement-check').disabled=false;++folderEpoch;directory='';resetPreview();node('folder-panel').hidden=true;node('folder-error').textContent='';clearTimeout(timer);++serial;catalog=null;selected=[];node('include-controllers').checked=false;invalidate();editing=false;returnToReview=false;node('image-status').textContent='';syncImageRequirement();fingerprint='';};
   window.benchEnter=()=>load(true);
   window.addEventListener('hashchange',()=>{returnToReview=false;invalidate();message('');void load(!catalog);});
 })();

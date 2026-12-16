@@ -1,5 +1,7 @@
 # Use the Control Center in your browser
 
+[Documentation index](README.md) · [RDMA worker images](CUSTOM-IMAGES.md) · [Operator access](ACCESS.md) · [Restricted permissions](IAM.md) · [Workload images and pull secrets](IMAGE-PULL-SECRET.md) · [Shared storage](FILE-STORAGE.md)
+
 After [deploying the stack](../README.md), sign in and open **Benchmarks**. Choose CPU inference, OpenFOAM or LAMMPS, then choose a test. The form shows the pools and workers eligible for that test. Select the workload again to collapse its settings. Open **Results → Run history** to follow a run or download its report.
 
 | Your pool | First result | Where to start |
@@ -12,13 +14,13 @@ After [deploying the stack](../README.md), sign in and open **Benchmarks**. Choo
 
 ## Open the workspace
 
-1. Use the [workstation and Bastion steps](OPERATOR-VM.md#connect-to-the-private-operator) to open the operator shell and start the browser tunnel. On the operator, `curl -fsS http://127.0.0.1:8000/health/ready` must succeed. On the workstation leave the forwarding session open and visit **http://127.0.0.1:18000**.
+1. Use the [workstation and Bastion steps](ACCESS.md#connect-to-the-private-operator) to open the operator shell and start the browser tunnel. On the operator, `curl -fsS http://127.0.0.1:8000/health/ready` must succeed. On the workstation leave the forwarding session open and visit **http://127.0.0.1:18000**.
 2. In the operator shell run `sudo cat /etc/oke-hpc-control/admin.token`. Paste the token into the browser's sign-in field and select **Open workspace**. Check the environment name. When prompted to confirm a change, type the displayed name or phrase exactly.
 3. Open **Workers & scaling** to find the named pool and worker(s) you intend to use. If a newly created worker is absent, check its OKE **Node pool → Work requests** first. The management pool hosts controllers; leave those workers out of benchmarks.
 
 ## Prepare the image for this test
 
-On a new deployment, [build the image, publish it and create the pull secret](OPERATOR-VM.md#prepare-images-and-pull-secrets) on the operator: pick `tools` for fabric checks, `science` for simulations or the inference image for your worker CPU. The default OCIR repository is `hpc-benchmarks`. If the publisher reports a missing compartment or region, follow [Publish to an existing repository](OPERATOR-VM.md#publish-to-an-existing-repository). Return here with the full image reference ending in `@sha256:…` and the secret **name** `ocir-pull`. You can reuse a suitable published digest and a working secret with read access to that repository. New deployments use `hpc-workloads` for all benchmarks; an existing cluster can keep `rdma-workloads`. If the pull fails, [check the exact image and pull secret](OPERATOR-VM.md#if-a-worker-cannot-pull-its-image) before starting one new trial. Only clusters with RDMA need the host diagnostics namespace.
+On a new deployment, [build the image, publish it and create the pull secret](IMAGE-PULL-SECRET.md#prepare-images-and-pull-secrets) on the operator: pick `tools` for fabric checks, `science` for simulations or the inference image for your worker CPU. The default OCIR repository is `hpc-benchmarks`. If the publisher reports a missing compartment or region, follow [Publish to an existing repository](IMAGE-PULL-SECRET.md#publish-to-an-existing-repository). Return here with the full image reference ending in `@sha256:…` and the secret **name** `ocir-pull`. You can reuse a suitable published digest and a working secret with read access to that repository. New deployments use `hpc-workloads` for all benchmarks; an existing cluster can keep `rdma-workloads`. If the pull fails, [check the exact image and pull secret](IMAGE-PULL-SECRET.md#if-a-worker-cannot-pull-its-image) before starting one new trial. Only clusters with RDMA need the host diagnostics namespace.
 
 ## Check worker storage for large model images
 
@@ -82,141 +84,13 @@ Choose the comparison to run and a supported worker from each pool.
 
 In image-backed mode each A4 trial starts a `weights` init container from the Arm baseline image. It copies the selected model shards to a disk-backed volume and verifies their SHA-256 checksums before the server and measurement client start. In **Worker details**, `weights.log` lists the verified shards when available after a failure. The A4 measurement covers the pinned Ampere llama.cpp distribution, including differences in its llama.cpp revision. E6 checks that ZenDNN performed Q8_0 prefill in the measured prompt. The Intel oneMKL option checks for oneMKL GEMM calls during the measured request. The OpenVINO option measures the pinned image with tracing disabled. Use common Q8_0 images for comparisons of absolute rates across these vendor builds.
 
-### Prepare Q8_0 images on the operator
-
-The Q8_0 profile uses the same Qwen2.5-7B-Instruct revision on all workers. If you already have matching Q8_0 images for the pools you selected, enter those digests directly. To build from this checkout:
-
-1. [Sign in to your registry](OPERATOR-VM.md#prepare-images-and-pull-secrets) on the x86 operator. Run `bash workloads/inference/publish-zendnn.sh REGISTRY/NAMESPACE/REPOSITORY` from `/opt/oke-hpc-control/project`, using your repository path. Save the digest printed by the script. This image contains both AMD engines and the pinned Q8_0 weights.
-2. For an Intel pool, build and publish the `inference` profile on the x86 operator. For an A4 pool, follow [the native Arm build steps](OPERATOR-VM.md#1-check-the-operator-and-choose-what-to-build) to publish the portable Arm image. Save the resulting digest for each architecture you plan to test.
-3. On the x86 operator, copy the Q8_0 weights into each required architecture image. The helper uses image-layer copies and can assemble the Arm image after the native build. Run only the lines for the pools you selected.
-
-```bash
-cd /opt/oke-hpc-control/inference
-read -rp 'Instrumented GGML + ZenDNN image@sha256: ' zen
-read -rp 'Destination registry/namespace/repository: ' repo
-
-# A4
-read -rp 'Portable Arm GGML image@sha256: ' arm
-bash publish-q8.sh arm64 "$arm" "$zen" "$repo"
-
-# Intel
-read -rp 'Tuned Intel GGML + oneMKL image@sha256: ' intel
-bash publish-q8.sh amd64 "$intel" "$zen" "$repo"
-```
-
-Use the final digest printed by each command in the matching pool. Both engines on A4 read the Q8_0 shards from the Arm image. Q8_0 workers request 20 GiB for the server and A4 also needs space for a working copy of the weights. Start with one repeat to verify all image profiles and backend evidence, then use the default three timed rounds for the comparison.
+For a common Q8_0 comparison, [prepare the matching images](IMAGE-PULL-SECRET.md#prepare-q8_0-images-on-the-operator), then select their digests below.
 
 ### Use existing images
 
 Choose **Weights in image**. Enter immutable image digests for the selected architecture and weight format. The A4 and OpenVINO engines use their pinned vendor images with the project client. ZenDNN needs the dual-engine AMD image. Review disk estimates, confirm the environment, then start. The operator stores progress, results and exports privately.
 
-### Configure File Storage in Resource Manager
-
-In the main stack, open **Configure variables → Shared file storage**. For an existing v2.19.0 stack, keep the workload namespace and operator bootstrap generation at their deployed values when changing storage. For v2.10.0, first follow the [operator upgrade guide](OPERATOR-VM.md#upgrade-a-v2100-deployment).
-
-| Choice | What Apply does |
-| --- | --- |
-| Disabled (default) | A deployment that starts in this mode creates no File Storage resources. |
-| Use an existing export | Enter the file system OCID, mount target IPv4 address and exact export path. The export owner controls worker-subnet access, routing and POSIX permissions. |
-| Create a new file system | Provisions one file system, a private mount target in the services subnet, a worker-subnet export and scoped NFS rules. The operator host has a separate privileged-source-port rule to prepare directories. |
-
-Run **Plan** before **Apply**. Changing only this storage setting on a v2.19.0 stack updates operator metadata in place. Investigate any proposed operator or worker replacement before proceeding. The principal running Apply needs permission to manage File Storage and the mount target's associated network resources. When managing capacity IAM outside the stack, include File Storage read access for subsequent full-stack refreshes (the capacity policy helper accepts `--stack-created-fss`). See Oracle's [mount target prerequisites](https://docs.oracle.com/en-us/iaas/Content/File/Tasks/managingmounttargets.htm).
-
-With **iam_admin**, the updated operator reads the stack configuration at idle intervals of one minute and creates a reserved PV and ReadWriteMany PVC. For **least_privilege_rbac**, have a cluster administrator apply the updated `operator_rbac_manifest` output. It includes the binding and grants the operator read access to this one claim. A cluster administrator can also save the `shared_storage_binding` output as YAML and apply it with `kubectl apply -f`. Use the stack's existing workload namespace. A conflicting PV or PVC requires review before using the new export.
-
-On the operator, check the claim in the configured workload namespace after Apply.
-
-```bash
-ns=$(oke-hpc namespace)
-kubectl -n "$ns" get pvc hpc-fss -o wide
-```
-
-Look for **Bound**, volume **oke-hpc-fss** and access **RWX**. While the updated worker is idle it retries incomplete creation. Inspect `sudo journalctl -u oke-hpc-control-worker --since '10 minutes ago'` if the claim is missing. A cluster administrator can check that `kubectl get csidriver fss.csi.oraclecloud.com` succeeds. The mount happens on each consuming pod's worker over the VCN.
-
-For a **new file system**, run the **shared_storage_prepare** stack output once on the operator. It briefly mounts the dedicated export and prepares its model directory for UID 65532 and its root for the squash-mapped science publisher. Existing exports keep the permissions set by their owner. Follow **Add OCI File Storage** below to seed and verify the desired model. A completed seed Job tests a read/write mount, and its logs confirm model verification. To check another pool before running inference, use the read-only pod below with a worker of the matching architecture and a pinned project runtime image that includes Python. Set its namespace, hostname, image and registry pull secret to your deployment before applying it.
-
-```yaml
-apiVersion: v1
-kind: Pod
-metadata:
-  name: fss-read-check
-  namespace: hpc-workloads
-spec:
-  restartPolicy: Never
-  automountServiceAccountToken: false
-  nodeSelector:
-    kubernetes.io/hostname: REPLACE_WITH_WORKER_HOSTNAME
-  imagePullSecrets:
-    - name: ocir-pull
-  containers:
-    - name: check
-      image: REPLACE_WITH_COMPATIBLE_RUNTIME_IMAGE_BY_DIGEST
-      command: ["python3", "-c", "import os; print('Mounted models:', os.listdir('/shared/models'))"]
-      securityContext:
-        runAsNonRoot: true
-        runAsUser: 65532
-        allowPrivilegeEscalation: false
-        capabilities:
-          drop: ["ALL"]
-      volumeMounts:
-        - name: share
-          mountPath: /shared
-          readOnly: true
-  volumes:
-    - name: share
-      persistentVolumeClaim:
-        claimName: hpc-fss
-        readOnly: true
-```
-
-Save as `fss-read-check.yaml`, then run:
-
-```bash
-kubectl create -f fss-read-check.yaml
-kubectl -n "$ns" wait --for=jsonpath='{.status.phase}'=Succeeded pod/fss-read-check --timeout=5m
-kubectl -n "$ns" logs fss-read-check
-kubectl -n "$ns" delete pod fss-read-check
-```
-
-A new stack-owned file system has Terraform destruction protection. Switching it to Disabled or destroying that stack requires an explicit storage-retirement decision. To **retain** data through a stack teardown, arrange a reviewed Terraform state handoff of the file system to its new owner first and plan continued export access. The Kubernetes PV uses **Retain**. Disabling the automatic binding does not remove Kubernetes objects, reclaim data or move an existing claim to another export. Existing external exports remain owned by their original administrator.
-
-### Add OCI File Storage
-
-1. If Resource Manager provided a bound claim, use it and continue with the runtime images in step 2. For a separately managed claim, follow [Connect the operator to an existing claim](#connect-the-operator-to-an-existing-claim). Use an existing bound ReadWriteMany PVC or edit and apply the complete static PV/PVC manifest in [fss-existing.yaml](fss-existing.yaml). Configure worker-subnet access to the mount target and appropriate POSIX permissions. The seed writer runs as UID 65532 and needs write access under the export. Benchmark pods mount the model source read-only.
-   To provision a new file system on an existing mount target, edit the complete [dynamic StorageClass and PVC](fss-dynamic.yaml) and explicitly apply it with `kubectl apply -f docs/fss-dynamic.yaml`. Supply the mount target, AD and worker source CIDR. The CSI driver needs the [OCI IAM and mount-target networking prerequisites](https://docs.oracle.com/en-us/iaas/Content/ContEng/Tasks/contengcreatingpersistentvolumeclaim_Provisioning_PVCs_on_FSS.htm). This creates billable storage and retains it when the claim is removed. An administrator can create a writable `models` directory for UID 65532 from an authorized mount.
-
-2. On a native builder for the intended architecture, log into your registry and build the smaller runtime. From the root of the project on the builder, set your target repository and run the command for its CPU and runtime. Each command returns an immutable digest.
-
-   ```bash
-   read -rp 'Registry/repository: ' REPO
-   sudo podman login "${REPO%%/*}"
-   # A4 baseline or portable x86 GGML for the external OpenVINO server
-   bash workloads/inference/build-fss-runtime.sh portable Q8_0 "$REPO"
-   # On x86, AMD GGML + ZenDNN
-   bash workloads/inference/build-fss-runtime.sh zendnn Q8_0 "$REPO"
-   # On x86, Intel GGML + oneMKL
-   bash workloads/inference/build-fss-runtime.sh intel Q8_0 "$REPO"
-   ```
-
-3. Seed each precision once. Run on the operator using the arch and digest of one runtime from step 2. The Job streams the pinned shards directly to FSS and verifies SHA-256 before publishing. Existing verified models can be reused. The job needs HTTPS access to Hugging Face and its download hosts.
-
-   ```bash
-   cd /opt/oke-hpc-control/project
-   ns=$(oke-hpc namespace)
-   read -rp 'Seeder architecture (amd64 or arm64): ' ARCH
-   read -rp 'Seeded claim name: ' CLAIM
-   read -rp 'Seeder runtime digest: ' IMAGE
-   python3 workloads/inference/seed-fss.py --namespace "$ns" --claim "$CLAIM" \
-     --arch "$ARCH" --quant Q8_0 --image "$IMAGE" --pull-secret ocir-pull > seed-model.json
-   job=$(kubectl -n "$ns" create -f seed-model.json -o name)
-   kubectl -n "$ns" wait --for=condition=complete "$job" --timeout=2h
-   kubectl -n "$ns" logs "$job"
-   ```
-
-4. Select **OCI File Storage**, enter the seeded claim and use the runtime-only digests. Each participating worker copies and verifies the weights in a disk-backed emptyDir before timing. In paired pool comparisons this directory lives for the worker's whole attempt. CSV columns record staging and preparation seconds separately. They repeat across rows sharing the same staged copy. An interrupted attempt stages again on its next pod. Concurrent pods can mount the same source on different architectures. Local disk is still required for runtime image layers, temporary unpack space, local staging and kubelet headroom.
-5. The operator reads kubelet summary statistics before launch. The default image budget is a planning estimate. Use **Advanced storage settings** to supply the measured peak pull/unpack budget for your actual images. Summary statistics may describe a shared filesystem, so the check conservatively budgets staging and image pulls together with a 15% reserve (minimum 5 GiB). A free-space snapshot does not reserve storage. Avoid simultaneous large downloads on benchmark workers.
-
-The File Storage mount target uses the VCN. For a multiworker RDMA experiment, inter-worker MPI and tensor traffic use the configured RDMA path. OpenFOAM and LAMMPS support an optional shared case claim. See [the RDMA workload mount and access checks](#use-oci-file-storage-with-rdma-workloads).
+To use shared weights, follow [File Storage setup and model staging](FILE-STORAGE.md), then return here to review the comparison.
 
 ### Recover and export
 
@@ -251,14 +125,23 @@ If all you need is a benchmark, skip this sample and keep both slots free. To tr
 
 **Example: compare RDMA and TCP with two workers.**
 
-1. If you created the sample Pod, release it and its claim. If you already have a **science** image digest, use it. Otherwise use the [image preparation steps](OPERATOR-VM.md#prepare-images-and-pull-secrets): `oke-hpc check science`, then `oke-hpc build science`. Wait for `oke-hpc status science` to say **built**. Publish with `oke-hpc publish science` using your registry login and keep the resulting digest. You can use the same private repository and pull secret.
+1. If you created the sample Pod, release it and its claim. If you already have a **science** image digest, use it. Otherwise use the [image preparation steps](IMAGE-PULL-SECRET.md#prepare-images-and-pull-secrets): `oke-hpc check science`, then `oke-hpc build science`. Wait for `oke-hpc status science` to say **built**. Publish with `oke-hpc publish science` using your registry login and keep the resulting digest. You can use the same private repository and pull secret.
 2. In **Benchmarks**, choose **Test LAMMPS** or **Test OpenFOAM**, then **Does RDMA help this workload?**. Choose a pool with at least two RDMA-ready workers. Expand **Science image**, paste the digest and choose **Save image**. Both simulations use the saved image. Choose **Quick check**. To run both simulations together, use **Advanced settings → Simulation**.
 3. Select two eligible workers and set the worker count to `2`. Choose **Review experiment**, check the workers and trial count, then **Start experiment** with the environment name. In **Run history**, open the run and download the HTML or CSV. A quick check should have passing times for both transports.
 4. For a comparison, select **Performance comparison** and use the median of repeated trials. Divide the TCP time by the RDMA time at the **same worker count**. A ratio above one means the RDMA run took less time. To measure scaling, choose the fixed-problem or growing-problem experiment, select four free workers in order, and use worker counts `1, 2, 4`. **Strong** keeps the total problem fixed; **weak** keeps the problem per worker fixed.
 
 **Standard CPU pools:** choose a local or scaling test, then select the standard pool and its native science digest. Use the same case, ranks per worker and number of repeats when comparing different pools. In **Compare two experiments**, choose a completed baseline and candidate; a ratio above 1 favours the candidate. Use comparable application versions when the image digests differ between architectures.
 
+### Run the same science test on multiple pools
+
+Choose **Test OpenFOAM** or **Test LAMMPS**, select the test, then choose **Compare pools (two or more)**. Select eligible pools and supply a science image for each selected architecture. Review the workers, paths, case sizes and trial counts before starting. Pools run sequentially. The combined CSV records each trial’s pool, shape, case scale and transport. Reopen a partial run to retry unfinished trials.
+
+For weak scaling the one-worker local run uses the original mesh or atom count. With two workers the total case size doubles on both TCP and RDMA. For strong scaling the total case size stays fixed.
+
 ## Read your own benchmark reports
+
+Benchmark CSV downloads include the test, shape, UTC run creation time and a short run ID. Multi-pool filenames include the pool count and up to two distinct shape names. The remaining shape count appears as `+Nmore`. Reopening a saved run uses the same export name. Imported runs use the import timestamp and show `shape-unknown` when the source has no recorded shape.
+
 
 | What you want to learn | First test | What counts as success |
 | --- | --- | --- |
@@ -328,86 +211,12 @@ To **pause compute**, stop application controllers, release their claims, then u
 
 | What you see | Check first | When to retry |
 | --- | --- | --- |
-| Browser blank, “failed to fetch”, or a tunnel with no prompt | Test `/health/ready` on the operator and then on the workstation's forwarded port. Check the session type, local port and target IP in the [connection steps](OPERATOR-VM.md#connect-to-the-private-operator). | After both requests work; reopen the same run in **Operations** or **Run history**. |
+| Browser blank, “failed to fetch”, or a tunnel with no prompt | Test `/health/ready` on the operator and then on the workstation's forwarded port. Check the session type, local port and target IP in the [connection steps](ACCESS.md#connect-to-the-private-operator). | After both requests work; reopen the same run in **Operations** or **Run history**. |
 | Worker missing from the picker | In **Workers & scaling**, check its pool, readiness, cordon/taints, active workloads and claims. A pool at size zero has no candidates. For a standard pool verify its workload label and architecture; for RDMA check recent host readiness, driver setup and a free published device. | When the intended worker is eligible. New workers do not join a benchmark that's already running. |
 | Host report has `facts: {}` and several red checks | Inventory didn't complete. Read that diagnostic run's text report and pod events. Check the tools image digest and `ocir-pull` in **oke-rdma-diagnostics** before investigating hardware. | Once the diagnostic pod can start and collect facts. |
 | Inventory exists, but the published interface lacks carrier, IPv4 or MTU 4220 | Check the selected **physical interface** against a healthy worker in the same Compute Cluster. An active management port doesn't establish RDMA fabric health. Save the report and use [single-worker diagnosis](#diagnose-recover-or-replace-one-worker). | After the selected port meets all checks. If multiple new workers show the same symptom, check the shared image and placement first. |
-| `FailedToRetrieveImagePullSecret`, `ImagePullBackOff`, or `exec format error` | Check the failing pod's namespace, secret name, repository read access, digest **and worker architecture**. [Registry steps](OPERATOR-VM.md#prepare-images-and-pull-secrets) explain how to fix each. | Start with one short trial using the corrected image. |
+| `FailedToRetrieveImagePullSecret`, `ImagePullBackOff`, or `exec format error` | Check the failing pod's namespace, secret name, repository read access, digest **and worker architecture**. [Registry steps](IMAGE-PULL-SECRET.md#prepare-images-and-pull-secrets) explain how to fix each. | Start with one short trial using the corrected image. |
 | MPI can't reach a peer on port 2222 | Open that trial's failure diagnostics. Check the source and destination worker, pod readiness, job-specific SSH logs, pod-subnet security rules and NetworkPolicies. A connection timeout and `Permission denied (publickey)` have different causes. | Retry on the same idle pair after connectivity or job-key setup is fixed. |
 | A long run looks stalled or a pool comparison is partial | Reopen **Run history**, inspect the named worker's failure and individual trial counts. Warm-up needs a compatible image, model and enough free physical cores on every selected worker. | Save the CSV and fix the named pool. Review a new comparison; don't combine partial runs into one concurrent measurement. |
 
 For commands, see [terminal diagnostics](OPERATOR-VM.md#if-a-step-stops). For repeated measurements, keep the worker list, image digests and settings with the report.
-
-## Use OCI File Storage with RDMA workloads
-
-Use an existing OCI File Storage (FSS) persistent volume claim from the workload namespace. The worker accesses the mount target over its VCN network. Dranet allocates the RDMA device for inter-worker traffic. In the managed benchmarks, staging finishes before solver or inference timing begins.
-
-### Connect the operator to an existing claim
-
-1. On the operator, change to `/opt/oke-hpc-control/project`. Confirm the cluster context and workload namespace. The examples use a claim named `hpc-fss`. Set the namespace in any example manifest to the value printed for your deployment.
-
-   ```bash
-   kubectl config current-context
-   ns=$(oke-hpc namespace)
-   kubectl get ns "$ns"
-   kubectl get csidriver fss.csi.oraclecloud.com
-   ```
-
-2. If you already have a bound ReadWriteMany FSS claim in that namespace, use it. To bind an existing export, first confirm the RDMA worker subnets can reach its mount target, including the required VCN security rules. Edit the file system OCID, mount target IP, export path and workload namespace in the complete [static PV and PVC manifest](fss-existing.yaml). Run these commands with a cluster administrator's kubeconfig. The example reserves the PV for this claim and uses the Retain reclaim policy.
-
-   ```bash
-   kubectl apply -f docs/fss-existing.yaml
-   kubectl -n "$ns" get pvc hpc-fss -o wide
-   ```
-
-3. The operator checks the named claim during benchmark review. Check access using the operator's kubeconfig.
-
-   ```bash
-   kubectl auth can-i get persistentvolumeclaims/hpc-fss -n "$ns"
-   ```
-
-   If the answer is `no`, have a cluster administrator edit the group OCID and workload namespace in the [single-claim reader role and binding](fss-reader.yaml), then apply it. Change `resourceNames` if you chose another claim name.
-
-   ```bash
-   kubectl apply -f docs/fss-reader.yaml
-   ```
-
-4. For science, use a dedicated benchmark export or claim whose root lets the export-mapped science worker identity create directories. Keep root squashing enabled when configured. Grant the mapped identity access through the export's POSIX ownership or group. Every selected node needs the same export mapping. Inference workers need read access to model files and traversal on parent directories. The optional inference seeding job runs as UID 65532 and needs write access to the models directory.
-
-### Run a two-worker science check
-
-1. In **Benchmarks**, choose **Test OpenFOAM** or **Test LAMMPS**, then **Does RDMA help this workload?**. Choose a verified RDMA pool with two idle workers and use **Quick check**.
-2. Select two workers. Under **Advanced settings**, enter your claim name in **Shared case PVC**. Keep the pool's automatic network paths.
-3. Review the claim and worker names, then start the experiment. The leader prepares each distinct case once per experiment and writes its archive to a unique directory on the claim. The operator records the original SHA-256. Every worker copies the archive to local disk, verifies that digest, then runs the solver. Subsequent trials with the same case configuration reuse the archive across TCP and RDMA. Only the publishing worker needs write access during the initial trial.
-4. Check for a passing two-worker trial for each path. In the trial diagnostics, inspect rank placement and the UCX lane for the selected RDMA device or TCP interface. The operator keeps a per-trial `storage.json` beside the solver log and a `shared-cases/*.json` index under the experiment directory. It records the claim, archive checksum and case setup time separately from solver time. The CSV and report stay on the operator. The science CLI accepts `--shared-pvc hpc-fss` with the usual options.
-5. Case archives persist across retries of the same experiment. Retain them while a run can be resumed. Once finished, a storage administrator can remove the individual `oke-case-<id>` directories referenced by that run's index. An interruption during publication may leave an unreferenced directory. Check run activity and ownership before reclaiming it.
-
-### Run sharded inference
-
-1. Seed the model once. Edit the complete [model seeding Job](fss-seed-model.yaml). Enter the image **by digest** containing the project's model shards, its worker architecture, PVC, namespace and any registry pull secret. For sharding, use the portable GGML Q4_K_M image. The Job copies the pinned shards and verifies their SHA-256 hashes before publishing the directory. If it already exists, the Job verifies its contents.
-
-   ```bash
-   ns=$(oke-hpc namespace)
-   seed_job=$(kubectl create -f docs/fss-seed-model.yaml -o name)
-   kubectl -n "$ns" wait --for=condition=complete "$seed_job" --timeout=20m
-   kubectl -n "$ns" logs "$seed_job"
-   ```
-
-2. In **Benchmarks → Test CPU inference**, choose **Split one model across workers**, choose a qualified RDMA pool and select two or four eligible workers, and enter the claim under **Model storage**. Review and start the run. The single-worker control and all multi-worker legs stage the same profile. The job reads `models/<model_revision>/<quantization>/<shard>` from the claim into disk-backed local storage on each worker. Each init container checks every shard against the release profile. The application loads the local files. The inference CLI also accepts `--shared-pvc hpc-fss`. The CPU pool comparison has its own model storage selector.
-3. Inspect the two-worker RDMA and TCP rows and download the inference CSV and settings from the UI. A missing directory, checksum mismatch or failed mount prevents a passing trial. For a mount failure, use the pod events to check export reachability and permissions. For a staging failure, inspect the weights init container log. The current images still include their model weights.
-
-### Attach the volume to your own RDMA job
-
-Under **Setup & validation → Ready to run your workload?**, open **Attach shared file storage**, enter a PVC name and download the complete workload YAML. The pod mounts it at `/mnt/shared` read-only by default. Choose **Allow writes** for shared checkpoints or job outputs. The manifest references the existing claim in the configured workload namespace. An MPI deployment needs a mount on every pod that accesses the files, plus a distinct RDMA device claim per worker. For comparable timings, stage inputs locally before starting MPI and copy outputs after the timed section.
-
-For a new example deployment, review the full YAML on the operator before applying it. An existing pod's volume spec is immutable. Use a fresh pod and matching ResourceClaim name if you already have a running example. Clean up only your example pod and its RDMA ResourceClaim. The full export includes a namespace and a shared DeviceClass.
-
-```bash
-kubectl apply --dry-run=server -f rdma-workload.yaml
-kubectl apply -f rdma-workload.yaml
-ns=$(oke-hpc namespace)
-kubectl -n "$ns" wait --for=condition=Ready pod/rdma-example --timeout=5m
-kubectl -n "$ns" exec rdma-example -- ls -ld /mnt/shared
-```
-
-[Oracle's OKE File Storage provisioning and network prerequisites](https://docs.oracle.com/en-us/iaas/Content/ContEng/Tasks/contengcreatingpersistentvolumeclaim_Provisioning_PVCs_on_FSS.htm)

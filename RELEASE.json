@@ -7,7 +7,7 @@
   "deployment_guide": "README.md",
   "runtime_dependencies": "checksum-verified bootstrap downloads",
   "orm_build_budget_bytes": 10000000,
-  "payload_sha256": "421e9ba0c3a93841dc1156a53997c708b0fa302e58c23b43c8e91f36ee871014",
-  "orm_sha256": "337d5db171be42276f707aecfb104ac254975785250bddf68c7de8987b43970d",
-  "orm_bytes": 2370794
+  "payload_sha256": "0155893addffcfd07c853ff37b497bc976cd07e95382d54343d2430dc7ac2460",
+  "orm_sha256": "0df11f19bae49813a492f3ada5b68c843e427cdc5be859f55f56907dab8108b7",
+  "orm_bytes": 2393680
 }

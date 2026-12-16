@@ -291,3 +291,79 @@ test('a selected report stays in Results and a late refresh cannot reopen it ove
     assert.equal(w.location.hash,route);assert.equal(report.hidden,false);assert.equal(d.activeElement,report);
   }finally{w.close();}
 });
+
+test('science pool comparison follows test selection and submits one reviewed run',async()=>{
+  const w=page('index.html').window, d=w.document, el=id=>d.getElementById(id);
+  const digest='example.invalid/team/science@sha256:'+'a'.repeat(64);
+  const workers=['standard','fabric','busy'].flatMap(pool=>[1,2].map(i=>({
+    pool, name:pool+'-'+i, arch:pool==='fabric'?'arm64':'amd64', shape:pool, zone:'ad',
+    device:pool==='fabric'?'mlx5_0':'', network:pool==='fabric'?'rdma':'standard',
+    eligible:pool!=='busy', cpu_eligible:pool!=='busy', reasons:[], cpu_reasons:[]
+  })));
+  const requests=[];
+  const tick=()=>new Promise(resolve=>setImmediate(resolve));
+  try{
+    w.history.replaceState(null,'','#benchmarks');
+    w.token='test';w.env={environment_name:'demo'};w.$=s=>d.querySelector(s);w.esc=String;
+    el('app').hidden=false;w.withFeedback=async(_,__,task)=>task();
+    w.api=async(url,options)=>{
+      if(url.endsWith('/catalog'))return {live:true,workers,image:digest};
+      if(!options)return {items:[]};
+      const body=JSON.parse(options.body);requests.push(body);
+      if(url.endsWith('/preview'))return {review:'a'.repeat(64),total:5,config:{pools:body.pools.map(s=>({
+        config:{pool:s.nodes[0].split('-')[0],nodes:s.nodes,sizes:[1,2],standard_only:s.paths==='tcp'},total:s.paths==='tcp'?2:3
+      }))}};
+      return {id:'b'.repeat(32)};
+    };
+    for(const file of ['science-pools.js','benchmarks.js'])js(w,file);
+    const select=(id,v)=>{el(id).value=v;el(id).dispatchEvent(new w.Event('change',{bubbles:true}));};
+    await w.benchEnter();
+    el('bench-show-copper').click();
+    assert.ok(el('bench-panel-copper').contains(el('sp-form')));
+    assert.equal(el('bench-scope-field').hidden,true);
+    select('bench-goal','weak');
+    assert.equal(el('bench-scope-field').hidden,false);
+    assert.equal(el('sp-form').hidden,true);
+    select('bench-scope','many');
+    assert.equal(el('sp-form').hidden,false);
+    assert.equal(el('bench-pool-step').hidden,true);
+    assert.equal(el('sp-partition-field').hidden,true);
+    assert.equal(el('sp-preview').disabled,true);
+    el('sp-all').click();
+    assert.equal(d.querySelectorAll('#sp-pools input:checked').length,2);
+    assert.equal(d.querySelectorAll('#sp-pools input:disabled').length,1);
+    for(const arch of ['amd64','arm64'])d.querySelector('[data-saved="'+arch+'"]').click();
+    assert.equal(d.querySelector('[data-arch="arm64"]').value,digest);
+    el('sp-form').requestSubmit();await tick();
+    assert.equal(el('sp-review').hidden,false);
+    assert.ok(el('sp-review').textContent.includes('TCP + RDMA'));
+    assert.match(el('sp-review').textContent,/1 worker · 1× original atom count · local/);
+    assert.match(el('sp-review').textContent,/2 workers · 2× original atom count · TCP/);
+    const groups=['local','tcp','rdma'].map(transport=>({app:'cavity',mode:'weak',
+      nodes:transport==='local'?1:2,pool:'pool',transport,median:12,samples:3,expected:3}));
+    const panel=d.createElement('div');
+    panel.innerHTML=w.sciencePools.results({id:'a'.repeat(32),apps:['cavity'],state:'Completed',
+      config:{goal:'weak'},pools:[],rows:[],groups,total:9},'');
+    assert.deepEqual(Array.from(panel.querySelectorAll('tbody tr'),r=>r.cells[2].textContent),
+      ['1× original mesh','2× original mesh','2× original mesh']);
+    assert.equal(w.scienceCaseSize('cavity','strong',2),'1× original mesh');
+    assert.equal(w.scienceCaseSize('cavity','weak',4),'4× original mesh');
+    assert.equal(requests[0].app,'copper');
+    assert.equal(requests[0].repeats,3);
+    assert.deepEqual(requests[0].pools.map(p=>p.paths),['tcp','auto']);
+    el('sp-rdma').click();
+    assert.equal(el('sp-review').hidden,true);
+    el('sp-form').requestSubmit();await tick();
+    assert.deepEqual(requests[1].pools.map(p=>p.paths),['tcp','tcp']);
+    el('sp-confirm').value='demo';el('sp-start').click();await tick();
+    assert.deepEqual(requests[2].form,requests[1]);
+    assert.equal(w.location.hash,'#benchmarks/'+'b'.repeat(32));
+    const detail=w.sciencePools.results({id:'f'.repeat(32),apps:['copper'],state:'Partial',total:3,
+      rows:[{pool:'east',diagnostics:'0:copper-strong-1-1-local',status:'passed',seconds:4}],
+      pools:[{pool:'east',passed:1,error:''},{pool:'west',passed:0,error:'Image check failed'}],groups:[],config:{}},'');
+    assert.match(detail,/Download combined CSV/);
+    assert.match(detail,/Retry unfinished pools/);
+    assert.match(detail,/data-bench-trial="0:copper-strong-1-1-local"/);
+    assert.match(detail,/west · Image check failed/);
+  }finally{w.close();}
+});

@@ -45,7 +45,7 @@ def _packager():
 def test_source_archive_excludes_local_state_and_generated_inputs(tmp_path):
     import zipfile
     packager = _packager()
-    safe = ['README.md', 'docs/UI.md', 'docs/OPERATOR-VM.md', 'docs/oci-hpc-arc.png', 'VERSION',
+    safe = ['README.md', *packager.GUIDES, 'docs/oci-hpc-arc.png', 'VERSION',
             'control/app/main.py', 'control/web/index.html', 'control/web/pools.html', 'control/vendor/lock.json',
             'terraform/main.tf', 'terraform/.terraform.lock.hcl', '.github/workflows/ci.yml']
     private = ['pytest-of-root/pytest-1/control.db', '.test-state/rdma.json', '.demo/control.db',

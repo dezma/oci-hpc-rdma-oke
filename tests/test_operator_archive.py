@@ -23,6 +23,7 @@ class OperatorArchiveTest(unittest.TestCase):
                 'VERSION': '2.12.2',
                 'RELEASE.json': 'existing release metadata',
                 'README.md': 'start',
+                **{guide: 'shared procedure' for guide in release.GUIDES},
                 'docs/UI.md': 'browser',
                 'docs/OPERATOR-VM.md': 'terminal',
                 'docs/oci-hpc-arc.png': 'diagram',
@@ -45,7 +46,7 @@ class OperatorArchiveTest(unittest.TestCase):
             with zipfile.ZipFile(archive) as z:
                 names = {n.removeprefix(archive.stem + '/') for n in z.namelist()}
                 self.assertEqual(names, {'provisioning/update-operator.sh', 'provisioning/operator-update.json',
-                                         'README.md', 'docs/UI.md', 'docs/OPERATOR-VM.md', 'docs/oci-hpc-arc.png',
+                                         'README.md', *release.GUIDES, 'docs/oci-hpc-arc.png',
                                          'control/web/index.html', 'workloads/science/run.py'})
             original = archive.read_bytes()
             self.assertEqual(archive.with_suffix('.zip.sha256').read_text().split()[0],
