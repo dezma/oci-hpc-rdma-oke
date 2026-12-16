@@ -6,6 +6,8 @@ For a **new deployment**, build the Resource Manager ZIP in step 3, then follow 
 
 For an **existing v2.10.0 deployment**, follow [Upgrade a v2.10.0 deployment](docs/OPERATOR-VM.md#upgrade-a-v2100-deployment) before editing the stack. For a running v2.19.0 deployment, use the [browser guide](docs/UI.md) or the [operator guide](docs/OPERATOR-VM.md).
 
+[Documentation by task](docs/README.md)
+
 ![Private OKE cluster, operator and Bastion access; RDMA workers use an OCI Compute Cluster](docs/oci-hpc-arc.png)
 
 ## 1. Choose what to provision
@@ -23,7 +25,7 @@ A **pool** is a group of workers with one shape and configuration. **Three worke
 
 In **Benchmarks → Test CPU inference**, choose **Compare baseline and optimized**. The form lists every enrolled workload pool. Choose one or more eligible pools. E6 uses GGML and AMD ZenDNN, A4 uses GGML and Ampere llama.cpp, and supported Intel workers use GGML and OpenVINO or oneMKL. The common Q8_0 profile uses the same model, core count, prompt, output length and repeats across processors. See the [UI guide](docs/UI.md#compare-baseline-and-optimized-cpu-inference) for image selection and CSV export.
 
-From a shell, run `provisioning/compare-pools.py --mode vendor-q8` with one `--worker NODE IMAGE_DIGEST` per pool. To use shared model weights, configure [OCI File Storage](docs/UI.md#configure-file-storage-in-resource-manager).
+From a shell, run `provisioning/compare-pools.py --mode vendor-q8` with one `--worker NODE IMAGE_DIGEST` per pool. To use shared model weights, configure [OCI File Storage](docs/FILE-STORAGE.md#configure-file-storage-in-resource-manager).
 
 ## 2. Gather inputs and access
 
@@ -32,29 +34,17 @@ From a shell, run `provisioning/compare-pools.py --mode vendor-q8` with one `--w
 | Region, compartment and AD | Select the region at the top of the OCI Console. Search for **Compartments**, open your deployment compartment, and copy its **OCID** (the resource's unique ID). In the stack choose the full availability domain (AD) where the workers will run. Get the tenancy OCID from **Tenancy details**. |
 | Environment name and network | Use 3–24 lowercase letters, digits or hyphens, starting with a letter; the UI asks for this exact text before changes. The API, operator, worker, pod, load balancer and Bastion subnets must be distinct **inside** the VCN. Keep the separate Kubernetes Service range and the RDMA networks outside that VCN and away from each other and any connected networks. If your network team approves the defaults, leave them unchanged. For **Administrator source CIDR**, use your workstation's public egress IPv4 with `/32` or your approved company range. Use the address seen after connecting to your VPN, if applicable. |
 | SSH key | On your workstation, use an existing approved key or run `ssh-keygen -t rsa -b 3072 -f ~/.ssh/oke-hpc`. Create the `.ssh` directory first if needed. Don't overwrite an existing key. The `.pub` file is the part you give OCI; the private file stays with the workstation. |
-| Worker and operator OS images | **Non-RDMA:** pick the OKE patch, shape and AD; leave worker OS image selection to the stack. **RDMA:** import the HPC image below. **Operator VM:** choose the approved Oracle Linux 9 image **by name** in its dropdown and keep that selection when resizing. Container image digests are built later; they are not VM image OCIDs. |
+| Worker and operator OS images | **Non-RDMA:** pick the OKE patch, shape and AD; leave worker OS image selection to the stack. **RDMA:** follow the [custom-image guide](docs/CUSTOM-IMAGES.md). **Operator VM:** choose the approved Oracle Linux 9 image **by name** in its dropdown and keep that selection when resizing. Container image digests are built later; they are not VM image OCIDs. |
 | Who provisions and who runs jobs | Your Resource Manager identity needs access to provision in this compartment. The operator authenticates separately through its dynamic group. Use the IAM choices in step 4; your personal Console access does not automatically give the operator the same permissions. |
 
-### Import an Ubuntu HPC image for RDMA workers
-
-Before creating an RDMA pool, import one of the CPU HPC images into the region where the workers will run. If that region already contains the matching custom image, use its existing OCID.
-
-| Worker image | Object Storage import URL | Resource Manager release |
-| --- | --- | --- |
-| Ubuntu 24.04 HPC (CPU) | [Ubuntu 24.04 .oci image](https://idxzjcdglx2s.objectstorage.eu-frankfurt-1.oci.customer-oci.com/p/ZPwaXxeidz3BPrdzEQt_9r-CnrWWOUR_DQ7sB60j3-lqq5bXhLL0LF43J-QYGaua/n/idxzjcdglx2s/b/oci-hpc-image-builds/o/images/2026.07.16/Canonical-Ubuntu-24.04-2026.02.28-0-KERNEL-ORACLE-6.8-DOCA-OFED-3.3.0-2026.07.16-0.oci) | `ubuntu-noble` |
-| Ubuntu 22.04 HPC (CPU) | [Ubuntu 22.04 .oci image](https://idxzjcdglx2s.objectstorage.eu-frankfurt-1.oci.customer-oci.com/p/ZPwaXxeidz3BPrdzEQt_9r-CnrWWOUR_DQ7sB60j3-lqq5bXhLL0LF43J-QYGaua/n/idxzjcdglx2s/b/oci-hpc-image-builds/o/images/2026.07.16/Canonical-Ubuntu-22.04-2026.02.28-0-KERNEL-ORACLE-6.8-DOCA-OFED-3.3.0-2026.07.16-0.oci) | `ubuntu-jammy` |
-
-1. Copy the link address for the Ubuntu release you want. OCI can import directly from that URL.
-2. In the OCI Console, select the deployment region. Open **Compute → Custom Images → Import image**, choose the target compartment, and enter a name for the image.
-3. Select **Linux**, **Import from an Object Storage URL**, and the **OCI** image format. Paste the full URL and start the import.
-4. Wait for the image to become **Available**, open it, and copy its **OCID**. In Resource Manager, select **RDMA** for the workload pool, enter the custom image OCID, and select the matching Ubuntu release from the table. Keep the same image OCID when changing only the worker count.
+For RDMA pools, follow [Import an Ubuntu HPC custom image](docs/CUSTOM-IMAGES.md) before creating the stack.
 
 ## 3. Build the Resource Manager ZIP
 
 On an x86-64 Linux or WSL build host, install Git, Bash, Python 3.11 or later, GNU tar, gzip and the GNU core utilities. If you already have the v2.19.0 source, open its root directory and start with the version check.
 
 ```bash
-git clone https://github.com/dezma/oci-hpc-rdma-oke.git
+git clone --branch release/v2.19.0 https://github.com/dezma/oci-hpc-rdma-oke.git
 cd oci-hpc-rdma-oke
 cat VERSION
 bash provisioning/build-orm.sh
@@ -62,7 +52,7 @@ bash provisioning/build-orm.sh
 
 For this release, `VERSION` is `2.19.0`. The script verifies its outputs. Upload **`dist/oci-oke-hpc-quickstart-orm-v2.19.0.zip`** to Resource Manager. A prebuilt main ORM archive from the same release can be uploaded directly. Use the separate standard-pool archive only for a pool managed by a companion stack.
 
-The source checkout ships with an empty workload image catalog. [Build and publish workload images](docs/OPERATOR-VM.md#prepare-images-and-pull-secrets) or supply a compatible published digest. A maintainer can populate the catalog using the [release workflow](.github/workflows/public-quickstart.yml). For RDMA in an environment without access to the chart registry, run `bash control/bootstrap/fetch-vendor.sh` on the connected build host before building the ORM archive. The operator still needs HTTPS access to OCI, operating system packages and its pinned tools.
+The source checkout ships with an empty workload image catalog. [Build and publish workload images](docs/IMAGE-PULL-SECRET.md#prepare-images-and-pull-secrets) or supply a compatible published digest. A maintainer can populate the catalog using the [release workflow](.github/workflows/public-quickstart.yml). For RDMA in an environment without access to the chart registry, run `bash control/bootstrap/fetch-vendor.sh` on the connected build host before building the ORM archive. The operator still needs HTTPS access to OCI, operating system packages and its pinned tools.
 
 ## 4. Create the stack and review the plan
 
@@ -73,7 +63,7 @@ The source checkout ships with an empty workload image catalog. [Build and publi
 5. Run **Plan**. In **Jobs → your Plan → Logs / Changes to Outputs** review `workload_pool_targets` and `workload_pool_image_options`: worker counts, shape, Flex size, AD and image pin for each pool. Inspect all proposed resource changes. For an existing deployment, stop if the plan would replace an operator, cluster or worker pool you meant to keep. Check capacity for increases as shown below.
 6. Choose **Apply** using the plan you just reviewed. Wait for **Succeeded**. Open **Outputs** and record `cluster_id`, `operator_private_ip`, `bastion_id` and `workload_pools`. Under **Kubernetes Clusters → your cluster → Node pools**, match the names, shapes and counts. The operator may still be installing after the infrastructure job succeeds.
 
-Under **Shared file storage**, choose **Disabled**, **Use an existing export**, or **Create a new file system**. The choice applies to the cluster. Follow the [File Storage guide](docs/UI.md#configure-file-storage-in-resource-manager) to bind a claim, check a mount and stage model weights.
+Under **Shared file storage**, choose **Disabled**, **Use an existing export**, or **Create a new file system**. The choice applies to the cluster. Follow the [File Storage guide](docs/FILE-STORAGE.md#configure-file-storage-in-resource-manager) to bind a claim, check a mount and stage model weights.
 
 **If your operator uses Oracle Linux 10 or another OS:** the new Plan rejects that saved image. Uploading the ORM or running Plan leaves the live VM alone. To migrate it, back up the operator's settings and results, choose a specific Oracle Linux 9 build under **Advanced operator VM → Approved operator image override**, and review the operator and related changes before Apply. Keep worker counts and worker images unchanged for this migration.
 
@@ -85,7 +75,7 @@ Under **Shared file storage**, choose **Disabled**, **Use an existing export**, 
 * **Stack-managed:** leave **Create operator dynamic group** and **Create baseline operator policy** enabled if your provisioning identity can create them. A dynamic group lets a VM call OCI as itself. RDMA also needs the separate grant for the **OKE node-pool** identity to launch into its Compute Cluster.
 * **Administrator-managed:** obtain the OCID of the existing operator dynamic group. Clear **Create operator dynamic group**, enter the OCID, and clear only the policy switches supplied outside this stack. Ask the IAM owner to open the Plan's `iam_configuration` and `capacity_management_policy` outputs for the statements and scopes and apply the equivalent grants. In the Console the owner can search for **Policies**, select the correct compartment, choose **Create policy → Show manual editor**, enter the reviewed statements and save. Any IDs generated by the Apply must match the actual resources. Under **Identity & Security → Domains → your domain → Dynamic groups** (or **Identity → Dynamic groups**), check that the matching rule includes the new operator. For a grant restricted to an existing single VM, use `instance.id = '<operator_instance_id>'` with the OCID from this stack, not its display name. A rule tied to a replaced instance's OCID must be updated.
 * **No tenancy administrator access:** have the IAM owner handle group creation and any tenancy-scoped discovery needed for managed scaling. Capacity reporting itself can be granted in the **project compartment**. A private-repository push also needs a registry user authorised to write; this is separate from the operator's permission to create a repository.
-* **Restricted Kubernetes access** (`least_privilege_rbac`): provision the cluster first; a cluster administrator then applies the full `operator_rbac_manifest` output. Follow [grant the operator restricted access](docs/OPERATOR-VM.md#grant-the-operator-restricted-access). Driver installation and secret creation need the authorised Kubernetes identity indicated in that guide.
+* **Restricted Kubernetes access** (`least_privilege_rbac`): provision the cluster first; a cluster administrator then applies the full `operator_rbac_manifest` output. Follow [grant the operator restricted access](docs/IAM.md#grant-the-operator-restricted-access). Driver installation and secret creation need the authorised Kubernetes identity indicated in that guide.
 * **Missing policy fields:** check that you uploaded the main ORM, not the source or standalone-pool ZIP. Reopen the stack's **Configure variables** and expand **IAM policies and operator identity**; select the intended network before looking for the RDMA-only options. Don't fix an access problem by opening the operator's web port publicly.
 
 </details>
@@ -133,8 +123,8 @@ For an existing cluster use its OCID instead of `all`. `matched` lists compatibl
 ## 5. Sign in and run your first test
 
 1. In **Bastions → your bastion → Sessions → Create session**, create a **Managed SSH** session to the operator instance, user `opc`, port **22**, with your workstation's public key. Wait for **Active**, copy its SSH command, replace its private-key placeholders, and run it on your workstation.
-2. At the operator prompt, run `sudo cloud-init status --wait --long`, then `oke-hpc check` and `curl -fsS http://127.0.0.1:8000/health/ready`. Continue when cloud-init is **done** without errors and the API says **ready**. If the API doesn't listen, see [operator bootstrap and the artifact-bucket 404](docs/OPERATOR-VM.md#if-the-ui-service-never-appears).
+2. At the operator prompt, run `sudo cloud-init status --wait --long`, then `oke-hpc check` and `curl -fsS http://127.0.0.1:8000/health/ready`. Continue when cloud-init is **done** without errors and the API says **ready**. If the API doesn't listen, see [operator bootstrap and the artifact-bucket 404](docs/ACCESS.md#if-the-ui-service-never-appears).
 3. For browser access, create a **second** Bastion session of type **SSH port forwarding** to `operator_private_ip`, target port **8000**. Run its copied SSH command in another terminal **on the computer that hosts your browser**, using the same private key. Set the local port to **18000**. Leave this terminal open.
-4. Visit **http://127.0.0.1:18000**. On the operator run `sudo cat /etc/oke-hpc-control/admin.token`, enter the token in **Open workspace**, and check the environment name. For shell-only work you can skip the second session. [Connection examples and fixes](docs/OPERATOR-VM.md#connect-to-the-private-operator) cover Windows, expired sessions and empty replies.
+4. Visit **http://127.0.0.1:18000**. On the operator run `sudo cat /etc/oke-hpc-control/admin.token`, enter the token in **Open workspace**, and check the environment name. For shell-only work you can skip the second session. [Connection examples and fixes](docs/ACCESS.md#connect-to-the-private-operator) cover Windows, expired sessions and empty replies.
 
-**Next:** For the browser, open [Start in the web UI](docs/UI.md). For shell-only operation use [Start on the operator VM](docs/OPERATOR-VM.md). A Non-RDMA user can start with local inference; an RDMA user should first complete the two-worker fabric check. For a private or source-only build, follow the [image and pull-secret walkthrough](docs/OPERATOR-VM.md#prepare-images-and-pull-secrets) for the default `hpc-benchmarks` repository. If you already have a repository or the operator can't determine the project compartment, [publish using its full OCIR path](docs/OPERATOR-VM.md#publish-to-an-existing-repository).
+**Next:** For the browser, open [Start in the web UI](docs/UI.md). For shell-only operation use [Start on the operator VM](docs/OPERATOR-VM.md). A Non-RDMA user can start with local inference; an RDMA user should first complete the two-worker fabric check. For a private or source-only build, follow the [image and pull-secret walkthrough](docs/IMAGE-PULL-SECRET.md#prepare-images-and-pull-secrets) for the default `hpc-benchmarks` repository. If you already have a repository or the operator can't determine the project compartment, [publish using its full OCIR path](docs/IMAGE-PULL-SECRET.md#publish-to-an-existing-repository).

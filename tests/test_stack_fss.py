@@ -106,3 +106,17 @@ def test_form_modes_and_reader():
     role, binding = yaml.safe_load_all((ROOT/'terraform/operator/fss-reader.yaml.tftpl').read_text())
     assert role['rules']==[dict(apiGroups=[''],resources=['persistentvolumeclaims'],resourceNames=['hpc-fss'],verbs=['get'])]
     assert binding['subjects'][0]['name']=='${operator_group}'
+
+
+def test_new_export_keeps_operator_launch_metadata_independent():
+    import hcl2
+
+    from hcl2.utils import SerializationOptions
+
+    document = hcl2.loads((ROOT / 'terraform/operator.tf').read_text(),
+                          serialization_options=SerializationOptions(strip_string_quotes=True))
+    instance = next(resource['oci_core_instance']['operator'] for resource in document['resource']
+                    if 'oci_core_instance' in resource)
+    assert set(instance['metadata']) == {'user_data'}
+    assert 'fss_' not in instance['metadata']['user_data']
+    assert instance['extended_metadata'] == '${local.fss_metadata}'

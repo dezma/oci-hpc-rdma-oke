@@ -210,7 +210,7 @@ resource "oci_containerengine_node_pool" "workload" {
   }
   node_config_details {
     size               = each.value.count
-    compute_cluster_id = try(oci_core_compute_cluster.workload[each.key].id, null)
+    compute_cluster_id = each.value.rdma ? oci_core_compute_cluster.workload[each.key].id : null
     nsg_ids            = [oci_core_network_security_group.oke_internal.id]
     placement_configs {
       availability_domain = each.value.ad

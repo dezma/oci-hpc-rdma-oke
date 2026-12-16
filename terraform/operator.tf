@@ -62,7 +62,7 @@ resource "oci_core_instance" "operator" {
     }
   }
 
-  metadata = merge({
+  metadata = {
     user_data = base64encode(templatefile("${path.module}/operator/cloud-init.sh.tftpl", {
       operator_boot_volume_gbs            = var.operator_boot_volume_gbs
       region                              = var.region
@@ -96,7 +96,11 @@ resource "oci_core_instance" "operator" {
       worker_subnet_cidr                  = var.worker_subnet_cidr
       bastion_private_endpoint_ip         = oci_bastion_bastion.operator.private_endpoint_ip_address
     }))
-  }, local.fss_metadata)
+  }
+
+  # A new export has an unknown handle during Plan. Keep it outside the map
+  # that the OCI provider checks for changes to user_data and SSH keys.
+  extended_metadata = local.fss_metadata
 
   lifecycle {
     ignore_changes       = [metadata["user_data"]]
