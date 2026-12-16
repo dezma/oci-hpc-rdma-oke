@@ -10,10 +10,14 @@ import tarfile
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
+GUIDES = (
+    'docs/README.md', 'docs/CUSTOM-IMAGES.md', 'docs/ACCESS.md', 'docs/IAM.md',
+    'docs/IMAGE-PULL-SECRET.md', 'docs/FILE-STORAGE.md', 'docs/UI.md', 'docs/OPERATOR-VM.md',
+)
 SOURCE_PATTERNS = (
     'README.md', 'CONTRIBUTING.md', 'SECURITY.md', 'VERSION',
     'RELEASE.json', 'LICENSE', 'NOTICE', 'Makefile', 'package.json', 'package-lock.json', '.gitignore',
-    '.github/workflows/*.yml', '.github/workflows/*.yaml', 'docs/UI.md', 'docs/OPERATOR-VM.md', 'docs/oci-hpc-arc.png',
+    '.github/workflows/*.yml', '.github/workflows/*.yaml', *GUIDES, 'docs/oci-hpc-arc.png',
     'docs/benchmark-controller-reader.yaml', 'docs/fss-existing.yaml', 'docs/fss-reader.yaml', 'docs/fss-seed-model.yaml', 'docs/fss-dynamic.yaml',
     'provisioning/*.sh', 'provisioning/*.py', 'provisioning/operator-update.json', 'provisioning/release-images.json', 'tests/*.py', 'tests/*.cjs',
     'control/app/*.py', 'control/validation/*.py', 'control/web/index.html', 'control/web/pools.html',
@@ -165,7 +169,7 @@ def write_operator_zip(output: Path, root: Path) -> None:
         raise ValueError('Installer targets and replacement checksums differ')
     approved = set(members(root, SOURCE_PATTERNS))
     paths = [manifest_path, root / 'provisioning/update-operator.sh', root / 'README.md',
-             root / 'docs/UI.md', root / 'docs/OPERATOR-VM.md', root / 'docs/oci-hpc-arc.png']
+             *members(root, GUIDES), root / 'docs/oci-hpc-arc.png']
     if 'app/controller_placement.py' in manifest['replacement']:
         paths.append(root / 'docs/benchmark-controller-reader.yaml')
     if 'app/dranet.py' in manifest['replacement']:
@@ -230,7 +234,7 @@ def build(root: Path, output: Path, mode: str = 'all') -> list[Path]:
     if mode in {'orm', 'all'}:
         if (root/'docs/fss-dynamic.yaml').is_file():
             addon=output/f'oke-hpc-fss-addon-v{version}.zip'
-            paths=members(root, ('docs/fss-*.yaml','docs/UI.md','docs/OPERATOR-VM.md'))
+            paths=members(root, ('docs/fss-*.yaml', *GUIDES))
             paths.extend(p for p in members(root,SOURCE_PATTERNS) if p.parent==root/'workloads/inference')
             write_zip(addon,root,paths,addon.stem+'/')
             artifacts.append(addon)

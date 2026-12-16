@@ -6,7 +6,7 @@ import re
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, ConfigDict, Field
-from . import benchmarks as bench, benchmark_imports, db, inference, pool_comparison, runtime_experiments
+from . import benchmarks as bench, benchmark_imports, db, inference, pool_comparison, runtime_experiments, science_pools
 from .auth import require_token
 from .config import load_settings
 from .provider import get_provider
@@ -28,6 +28,16 @@ def preview_runtime(req: runtime_experiments.Form):
 @router.post('/runtime-experiments/runs')
 def launch_runtime(req: runtime_experiments.Launch):
     return {'id':runtime_experiments.launch(get_provider(load_settings()),req)}
+
+
+@router.post('/science-pools/preview')
+def preview_science_pools(req: science_pools.Form):
+    return science_pools.preview(get_provider(load_settings()), req)
+
+
+@router.post('/science-pools/runs')
+def launch_science_pools(req: science_pools.Launch):
+    return {'id': science_pools.launch(get_provider(load_settings()), req)}
 
 
 @router.post('/pool-comparisons/preview')
@@ -147,16 +157,64 @@ def continue_run(rid: str, req: ContinueRequest):
     validate_request(settings,'benchmark_run',req.confirmation)
     data=lookup(rid)
     if data.get('kind')=='runtime-experiment': raise ValueError('Review a new matched optional experiment to keep all six timings together.')
-    recoverable=('Cancelled','Interrupted','Failed','Partial') if data.get('kind')=='pool-comparison' else ('Cancelled','Interrupted','Failed')
+    recoverable=('Cancelled','Interrupted','Failed','Partial') if data.get('kind') in ('pool-comparison','science-pools') else ('Cancelled','Interrupted','Failed')
     if data['state'] not in recoverable:
         raise ValueError('Only stopped live experiments can continue.')
     get_provider(settings).capacity_service().guard('benchmark_run')
     return db.enqueue('benchmark_run',req.confirmation,{'benchmark_id':rid})
 
 
+
+def csv_filename(meta, rid):
+    from datetime import datetime, timezone
+
+    config = meta.get('config') or {}
+    pools = [entry.get('config', entry) for entry in config.get('pools', [])]
+    kind = meta.get('kind', 'science')
+    apps = '-'.join({'cavity':'openfoam-cavity', 'copper':'lammps-copper'}.get(app, app)
+                    for app in meta.get('apps', []))
+    if kind == 'pool-comparison':
+        test = 'inference-' + config.get('mode', 'ggml')
+    elif kind == 'runtime-experiment':
+        test = config.get('experiment', 'runtime-experiment')
+    elif kind == 'inference':
+        goal = config.get('goal', 'run')
+        detail = config.get('vendor') if goal == 'paired' else config.get('backend') if goal in ('replicas','shard') else None
+        test = '-'.join(filter(None, ['inference', goal, detail]))
+    else:
+        recipe = pools[0] if pools else config
+        counts = recipe.get('sizes', [])
+        goal = config.get('goal') or ('local' if counts == [1] else '-'.join(recipe.get('modes', [])))
+        test = '-'.join(filter(None, [apps or 'science', goal]))
+        if counts:
+            test += '-' + '-'.join(map(str, counts)) + 'w'
+
+    shapes = sorted({c['shape'] for c in pools or [config] if c.get('shape')})
+    scope = '+'.join(shapes[:2]) or 'shape-unknown'
+    if len(shapes) > 2:
+        scope += f'+{len(shapes)-2}more'
+    if pools:
+        scope = f'{len(pools)}pools-' + scope
+    def safe(value, limit):
+        return re.sub(r'[^A-Za-z0-9.+_-]+', '-', value).strip('.-_')[:limit]
+    created = meta.get('created')
+    stamp = datetime.fromtimestamp(created, timezone.utc).strftime('%Y%m%dT%H%M%SZ') if created is not None else 'undated'
+    if meta.get('imported'):
+        stamp = 'imported-' + stamp
+    return f'{safe(test,70)}_{safe(scope,100)}_{stamp}_{rid[:8]}.csv'
+
+
 @router.get('/runs/{rid}/export/{kind}')
 def export(rid: str,kind: str):
     directory=bench.folder(rid)
+    filename = 'benchmark-'+rid+'-runs.csv'
+    if kind=='csv' and (directory/'meta.json').is_file():
+        meta=json.loads((directory/'meta.json').read_text())
+        filename=csv_filename(meta,rid)
+        if meta.get('kind')=='science-pools':
+            from fastapi.responses import Response
+            return Response(science_pools.export_csv(directory, meta),media_type='text/csv',
+                            headers={'Content-Disposition':f'attachment; filename="{filename}"'})
     path=directory/{'csv':'runs.csv','html':'report.html','config':'meta.json'}.get(kind,'')
     if not path.is_file(): raise HTTPException(404,'Report not available.')
     if kind=='html':
@@ -168,6 +226,9 @@ def export(rid: str,kind: str):
                     if hosts else '<p>No batch controllers were present on the selected workers at review.</p>')
             return HTMLResponse(path.read_text()+'<h2>Batch controller sharing enabled</h2>'+detail,
                                 headers={'Content-Disposition':f'attachment; filename="benchmark-{rid}-report.html"'})
+    if kind=='csv':
+        return FileResponse(path, media_type='text/csv',
+                            headers={'Content-Disposition':f'attachment; filename="{filename}"'})
     return FileResponse(path,filename='benchmark-'+rid+'-'+path.name)
 
 
@@ -176,7 +237,11 @@ def diagnostics(rid: str,label: str):
     data=lookup(rid)
     if data['imported'] or data.get('kind') == 'pool-comparison' or label not in {r['diagnostics'] for r in data['rows']}:
         raise HTTPException(404,'No trial diagnostics available.')
-    d=bench.folder(rid)/label
+    if data.get('kind')=='science-pools':
+        index, trial = label.split(':', 1)
+        d = bench.folder(rid)/('pool-'+index)/trial
+    else:
+        d=bench.folder(rid)/label
     files={}
     names=['error.txt','placement.txt','describe.txt','solver.log','metrics.json','storage.json','weights.log','hardware.json']
     if data.get('kind')=='inference':

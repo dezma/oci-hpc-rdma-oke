@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>OKE HPC · Operations</title><link rel="stylesheet" href="/static/styles.css"><script src="/static/app.js" defer></script><script src="/static/inference.js" defer></script><script src="/static/compare-pools.js" defer></script><script src="/static/runtime-experiments.js" defer></script><script src="/static/node-pools.js" defer></script><script src="/static/benchmarks.js" defer></script><script src="/static/tunnel.js" defer></script></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>OKE HPC · Operations</title><link rel="stylesheet" href="/static/styles.css"><script src="/static/app.js" defer></script><script src="/static/inference.js" defer></script><script src="/static/compare-pools.js" defer></script><script src="/static/runtime-experiments.js" defer></script><script src="/static/node-pools.js" defer></script><script src="/static/science-pools.js" defer></script><script src="/static/benchmarks.js" defer></script><script src="/static/tunnel.js" defer></script></head>
 <body>
 <section id="login" class="login"><div class="login-brand">O<span>H</span></div><p class="eyebrow">OCI · HIGH PERFORMANCE COMPUTING</p><h1>Cluster Administration</h1><p class="muted">Sign in to manage OKE workers and run benchmarks.</p><form id="login-form"><label for="token">Workspace token</label><input id="token" type="password" autocomplete="current-password" required><button type="submit">Open workspace <span aria-hidden="true">→</span></button><p id="login-error" class="error" role="alert"></p></form><small>Connect through your OCI Bastion tunnel.</small></section>
 <div id="app" hidden>
@@ -86,7 +86,8 @@ sudo podman build -t "$REPO:cpu" /opt/oke-hpc-control/inference &amp;&amp;
 <section id="bench-panel-cavity" aria-labelledby="bench-show-cavity" hidden>
 <article id="bench-science-settings" class="card"><h2 id="bench-science-title">OpenFOAM · cavity flow</h2>
 <form id="bench-form">
-<label>Test (one pool)<select id="bench-goal"><option value="" selected>Choose a test</option><option value="transport">Does RDMA help this workload?</option><option value="local">Run a one-worker baseline</option><option value="strong">Will more workers finish the same problem faster?</option><option value="weak">Can more workers solve a larger problem in the same time?</option></select></label>
+<label>Test<select id="bench-goal"><option value="" selected>Choose a test</option><option value="transport">Does RDMA help this workload?</option><option value="local">Run a one-worker baseline</option><option value="strong">Will more workers finish the same problem faster?</option><option value="weak">Weak scaling · original case on one worker, larger case on more workers</option></select></label>
+<label id="bench-scope-field" hidden>Run on<select id="bench-scope"><option value="one">One pool</option><option value="many">Compare pools (two or more)</option></select></label>
 <div id="bench-pool-step" hidden><label for="bench-pool">Worker pool</label><select id="bench-pool" aria-describedby="bench-pool-help"></select><label id="bench-path-field" hidden>Network paths<select id="bench-paths"><option value="auto">Use this pool’s supported paths</option><option value="tcp">TCP only for multi-worker tests</option></select></label><p id="bench-pool-help" class="muted" aria-live="polite"></p><details id="bench-worker-options" class="bench-disclosure"><summary>Controller sharing <span id="bench-controller-state" class="bench-summary-note"></span></summary>
 <label class="bench-controller-option"><input type="checkbox" id="bench-include-controllers" aria-describedby="bench-controller-help">Include workers hosting batch controllers</label>
 <p class="muted" id="bench-controller-help">Controller activity can affect timings. Workers with application pods or allocated RDMA devices remain ineligible.</p>
@@ -126,6 +127,25 @@ oke-hpc status science</pre><p>When the build says “built”, log in with <cod
 sudo podman build -t "$REPO:benchmark" /opt/oke-hpc-control/science &amp;&amp;
 sudo podman push --digestfile "$PWD/science.digest" "$REPO:benchmark" &amp;&amp;
 printf '%s@%s\n' "$REPO" "$(cat science.digest)"</pre></details></details></details>
+<form id="sp-form" hidden>
+<div class="form-grid">
+<label id="sp-count-field">Workers per pool<input id="sp-count" type="number" min="2" max="16" value="2" required></label>
+<label>MPI ranks per worker<input id="sp-ranks" type="number" min="2" max="32" value="2" required></label>
+<label>Simulation steps<input id="sp-steps" type="number" min="1" max="10000" value="500" required></label>
+<label>Repeats<input id="sp-repeats" type="number" min="1" max="10" value="3" required></label></div>
+<label id="sp-rdma-field"><input id="sp-rdma" type="checkbox" checked>Include RDMA on qualified pools alongside TCP</label>
+<fieldset><legend>Workload pools</legend><button type="button" class="secondary" id="sp-all">Select all eligible pools</button><div id="sp-pools"></div></fieldset>
+<div id="sp-images" class="form-grid"></div>
+<details><summary>Advanced settings</summary><div class="form-grid">
+<label id="sp-partition-field">Cavity mesh partition<select id="sp-partition"><option value="stripes">Stripes</option><option value="balanced">Balanced grid</option></select></label>
+<label>CPU placement<select id="sp-binding"><option value="none">Unbound</option><option value="core">Bind each rank to a core</option></select></label>
+<label>Pod TCP interface<input id="sp-interface" value="eth0" required></label>
+<label>RDMA port<input id="sp-port" type="number" min="1" max="255" value="1" required></label>
+<label>Shared case PVC (optional)<input id="sp-pvc" maxlength="253"></label>
+</div></details>
+<button id="sp-preview" type="submit">Review pool comparison</button>
+<p id="sp-message" role="status"></p><section id="sp-review" class="bench-review" hidden></section>
+</form>
 <section id="bench-review" hidden class="bench-review" aria-labelledby="bench-review-title" tabindex="-1"></section></article>
 </section>
 <section id="bench-panel-copper" aria-labelledby="bench-show-copper" hidden></section>

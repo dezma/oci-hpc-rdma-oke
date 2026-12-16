@@ -213,12 +213,13 @@ def check_shared_pvc(provider, name):
     return engine.bound_claim(claim, ns, name)
 
 
-def preview(provider, form):
+def preview(provider, form, *, inventory=None, image=None):
     s=provider.s
     provider.capacity_service().guard('benchmark_run')
-    data=catalog(provider)
+    data=catalog(provider) if inventory is None else inventory
+    image = data['image'] if image is None else image
     if not data['live'] or not s.cluster_id: raise ValueError('Live cluster access is required to launch a benchmark.')
-    if not data['image']: raise ValueError('Register a science image by digest first.')
+    if not image: raise ValueError('Register a science image by digest first.')
     if any(len(v)!=len(set(v)) for v in (form.apps,form.sizes,form.nodes)) or any(not re.fullmatch(NODE,x) for x in form.nodes):
         raise ValueError('Choose distinct workers, workloads and worker counts.')
     if sorted(form.sizes)!=form.sizes or min(form.sizes)<1 or max(form.sizes)!=len(form.nodes):
@@ -245,9 +246,9 @@ def preview(provider, form):
     config=form.model_dump(exclude_none=True,exclude={'mode','port','include_batch_controllers'})
     if form.shared_pvc: config['storage_identity'] = check_shared_pvc(provider, form.shared_pvc)
     if form.include_batch_controllers: config['include_batch_controllers']=True
-    config.update(image=data['image'],modes=[form.mode],pf=s.rdma_pf_name,rdma_device='' if tcp_only else f'{devices.pop()}:{form.port}',
+    config.update(image=image,modes=[form.mode],pf=s.rdma_pf_name,rdma_device='' if tcp_only else f'{devices.pop()}:{form.port}',
                   standard_only=tcp_only,pool=pool,shape=shape,arch=arch,network=network,node_selector=cpu_pools.pod_selector(pool,network),
-                  namespace=s.workload_namespace,pull_secret=workload_access(provider, data['image'], network),cluster_id=s.cluster_id,
+                  namespace=s.workload_namespace,pull_secret=workload_access(provider, image, network),cluster_id=s.cluster_id,
                   case_sha256=hashlib.sha256(b''.join((SCIENCE/name).read_bytes() for name in ('case.py','rank.sh'))).hexdigest(),
                   traffic_class=24,workers=selected, engine_digest=hashlib.sha256((SCIENCE/'run.py').read_bytes()).hexdigest())
     total=len(list(engine.schedule(SimpleNamespace(**config))))
@@ -278,6 +279,9 @@ def describe(run_id):
     if not (dest/'meta.json').is_file(): raise FileNotFoundError()
     meta=json.loads((dest/'meta.json').read_text())
     job=latest_job(run_id); path=dest/'runs.csv'
+    if meta.get('kind')=='science-pools':
+        from .science_pools import describe as comparison_detail
+        return comparison_detail(dest, meta, job)
     if meta.get('kind')=='runtime-experiment':
         from .runtime_experiments import describe as experimental_detail
         return experimental_detail(dest,meta,job)
@@ -315,7 +319,7 @@ def history():
     for p in metas:
         m=json.loads(p.read_text()); c=m.get('config',{})
         result.append(dict(id=p.parent.name,**{k:m[k] for k in ('created','apps','total','imported') if k in m},
-                           shape=c.get('shape',''),pool=c.get('pool',''),vendor=c.get('vendor',''),
+                           kind=m.get('kind','science'),shape=c.get('shape',''),pool=c.get('pool',''),vendor=c.get('vendor',''),
                            comparison_mode=c.get('mode','ggml') if m.get('kind')=='pool-comparison' else '',
                            state=status(p.parent,jobs.get(p.parent.name))))
     return result
@@ -346,15 +350,19 @@ def import_csv(body, *, source=None):
 
 
 def enqueue_run(provider, request):
-    import shutil
     from .jobs import validate_request
     validate_request(provider.s,'benchmark_run',request.confirmation)
     approved=preview(provider,request.form)
     if approved['review']!=request.review: raise ValueError('Cluster or settings changed. Review the plan again.')
+    return enqueue_reviewed({'apps':request.form.apps,'form':request.form.model_dump(),**approved}, request.confirmation)
+
+
+def enqueue_reviewed(meta, confirmation):
+    import shutil
     rid=uuid.uuid4().hex; dest=folder(rid)
-    write(dest/'meta.json',{'imported':False,'created':time.time(),'apps':request.form.apps,'form':request.form.model_dump(),**approved})
-    try: db.enqueue('benchmark_run',request.confirmation,{'benchmark_id':rid})
-    except ValueError:
+    write(dest/'meta.json',{'imported':False,'created':time.time(),**meta})
+    try: db.enqueue('benchmark_run',confirmation,{'benchmark_id':rid})
+    except Exception:
         shutil.rmtree(dest)
         raise
     return rid
@@ -408,7 +416,6 @@ def execute(provider,rid,job_id):
 
 
 def _execute(provider,rid,job_id):
-    import fcntl
     dest=folder(rid); meta=json.loads((dest/'meta.json').read_text())
     if meta['imported']: raise ValueError('Imported results are read-only.')
     if meta.get('kind')=='runtime-experiment':
@@ -420,27 +427,39 @@ def _execute(provider,rid,job_id):
     if meta.get('kind')=='inference':
         from .inference import execute as infer
         return infer(provider,meta,rid,job_id)
+    if meta.get('kind')=='science-pools':
+        from .science_pools import execute as compare_science
+        return compare_science(provider, meta, rid, job_id)
+    return run_science(provider, meta, dest, rid, job_id)
+
+
+def run_science(provider, meta, dest, rid, job_id, *, stop_dir=None, image=None, pool_label=''):
+    import fcntl
     conf=meta['config']
     if provider.s.mode!='live' or not provider.s.cluster_id or conf['cluster_id']!=provider.s.cluster_id or conf['namespace']!=provider.s.workload_namespace:
         raise ValueError('The configured cluster or namespace has changed.')
     with (dest/'run.lock').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
-        cancelled=lambda:(dest/('stop-'+job_id)).exists()
+        cancelled=lambda:((stop_dir or dest)/('stop-'+job_id)).exists()
         if cancelled(): return {'status':'cancelled'}
         attempted=dest/'attempted'
         if attempted.exists():
             reconcile(conf,rid)
-        if preview(provider,Form(**meta['form']))['review']!=meta['review']:
+        def reviewed():
+            form = Form(**meta['form'])
+            plan = preview(provider, form) if image is None else preview(provider, form, image=image)
+            return plan['review'] == meta['review']
+        if not reviewed():
             raise ValueError('Workers or settings changed since review. Start a new comparison.')
         a=SimpleNamespace(**conf,output=dest,run_id=rid)
         path=dest/'runs.csv'
         rows=parse_rows(path.read_text()) if path.exists() else []
         total=meta['total']
         def callback(row,done,count):
-            if preview(provider,Form(**meta['form']))['review']!=meta['review']:
+            if not reviewed():
                 raise ValueError('Worker identity or settings changed. Start a new comparison.')
-            db.progress(job_id,row['diagnostics'],done,count,'Measuring solver time')
-        db.progress(job_id,'Checking the science image on selected workers',sum(r['status']=='passed' for r in rows),total)
+            db.progress(job_id,pool_label+row['diagnostics'],done,count,'Measuring solver time')
+        db.progress(job_id,pool_label+'Checking the science image on selected workers',sum(r['status']=='passed' for r in rows),total)
         attempted.touch()
         image_check(a,cancelled)
         outcome=engine.experiment(a,rows,on_step=callback,cancelled=cancelled)

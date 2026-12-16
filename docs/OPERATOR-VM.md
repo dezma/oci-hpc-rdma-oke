@@ -1,81 +1,17 @@
 # Use the Control Center from the operator VM
 
+[Documentation index](README.md) · [RDMA worker images](CUSTOM-IMAGES.md) · [Operator access](ACCESS.md) · [Restricted permissions](IAM.md) · [Workload images and pull secrets](IMAGE-PULL-SECRET.md) · [Shared storage](FILE-STORAGE.md)
+
 A v2.19.0 operator installs the project in `/opt/oke-hpc-control/project` with `oke-hpc`, `oke-hpc-api`, `kubectl`, Podman and tmux. Run the shell examples as `opc` in Bash after bootstrap completes. Steps that run on your workstation, Cloud Shell, an Arm builder or as a cluster administrator are marked.
 
 Start with [deployment](../README.md) for a new stack or [the v2.10.0 upgrade procedure](#upgrade-a-v2100-deployment) for an existing operator.
 
 | Task | Follow these sections, in order |
 | --- | --- |
-| First CPU inference result on a standard pool | [Connect](#connect-to-the-private-operator) → [check workers](#check-the-workspace-and-workers) → [prepare the inference image and pull secret](#prepare-images-and-pull-secrets) → [submit inference](#measure-inference). |
-| First RDMA result | [Connect](#connect-to-the-private-operator) → [check workers](#check-the-workspace-and-workers) → [prepare the tools image](#prepare-images-and-pull-secrets) → [save the fabric settings](#save-the-rdma-workload-settings) and [validate the pair](#check-hosts-enable-dranet-and-test-the-pair). |
+| First CPU inference result on a standard pool | [Connect](ACCESS.md#connect-to-the-private-operator) → [check workers](#check-the-workspace-and-workers) → [prepare the inference image and pull secret](IMAGE-PULL-SECRET.md#prepare-images-and-pull-secrets) → [submit inference](#measure-inference). |
+| First RDMA result | [Connect](ACCESS.md#connect-to-the-private-operator) → [check workers](#check-the-workspace-and-workers) → [prepare the tools image](IMAGE-PULL-SECRET.md#prepare-images-and-pull-secrets) → [save the fabric settings](#save-the-rdma-workload-settings) and [validate the pair](#check-hosts-enable-dranet-and-test-the-pair). |
 | Compare applications or CPU pools | [Inference](#measure-inference), [compare pools at the same time](#compare-pools-at-the-same-time), or [measure copper and cavity](#measure-copper-and-cavity); then [retrieve the results](#retrieve-a-run-after-disconnecting). |
 | Operate an existing cluster | [Scale](#plan-and-apply-a-primary-rdma-resize), [diagnose or replace](#diagnose-and-recover-one-worker-from-ssh), [update](#update-or-replace-the-operator) or [stop](#stop-workloads-or-remove-the-environment). |
-
-## Connect to the private operator
-
-Use the computer where you will open the browser. A tunnel opened in OCI Cloud Shell listens in Cloud Shell, not on your laptop. You will need two terminals: leave the browser tunnel running in one; use the other to sign in to the operator.
-
-1. **On your workstation**, make a key for this environment if you don't already have one. In a Bash terminal (Linux, macOS or WSL), run the lines below. If the file already exists, use that key or choose a different name; don't overwrite it. Enter a passphrase when prompted.
-
-   ```bash
-   mkdir -p "$HOME/.ssh"
-   ssh-keygen -t rsa -b 3072 -f "$HOME/.ssh/oke-hpc"
-   cat "$HOME/.ssh/oke-hpc.pub"
-   ```
-
-   In Windows PowerShell, use `ssh-keygen -t rsa -b 3072 -f "$HOME\.ssh\oke-hpc"` and `Get-Content "$HOME\.ssh\oke-hpc.pub"`. Only the public key (the single line beginning with `ssh-rsa`) goes in OCI. Keep the matching private file on your workstation.
-
-2. **In OCI**, open the successful Resource Manager stack's outputs. Note the operator's private IP, instance OCID and Bastion OCID. From the Console search bar open **Bastions**, select the correct compartment and bastion, then **Sessions → Create session**. For shell access choose **Managed SSH session**, select the operator instance, enter **opc** as the OS username and port **22**, and paste your public key. Wait for **Active**. From the session's actions choose **Copy SSH command**. In the copied command, replace every private-key placeholder with the path to your workstation key. Run it in terminal A. Success looks like an `opc@…` prompt. Keep it for the next step.
-
-3. **On the operator** in terminal A, check whether the application is ready:
-
-   ```bash
-   sudo cloud-init status --long
-   curl --noproxy '*' -fsS --max-time 5 http://127.0.0.1:8000/health/ready
-   ```
-
-   An HTTP success means the service answered. If the connection is refused, diagnose bootstrap below before opening the browser. Use `sudo` for cloud-init; an unprivileged read of `/run/cloud-init/cloud.cfg` can raise a permission error even when bootstrap is running.
-
-4. For the **browser**, create a second session on the same bastion. Choose **SSH port forwarding**, target the operator's **private IP**, and enter target port **8000** and the same public key. Wait for **Active**, then copy this session's SSH command. On the workstation in terminal B, keep the session OCID, bastion hostname, operator IP and target port from that command. Substitute your private key and set the local port to **18000**. The forwarding argument will have the form `-L 127.0.0.1:18000:<operator-private-IP>:8000`. A command with `-N` stays connected without printing a shell prompt.
-
-5. In a third workstation terminal run `curl --noproxy '*' --max-time 5 http://127.0.0.1:18000/health/ready`; on Windows use `curl.exe --noproxy "*" --max-time 5 http://127.0.0.1:18000/health/ready`. When it succeeds, open **http://127.0.0.1:18000** in that workstation's browser. In terminal A run `sudo cat /etc/oke-hpc-control/admin.token` and enter the token in the sign-in form. Check the displayed environment name before you make changes.
-
-| What you see | What to do |
-| --- | --- |
-| Port already in use on your workstation | Use another local port, for example 18001, in both the SSH command and the browser. Keep the operator port at 8000. |
-| Browser says “failed to fetch” or curl gets an empty reply | Test the operator's loopback URL in terminal A first. If it works there, compare the tunnel's target IP and port with this stack's outputs, check that the forwarding session is Active, and make sure your browser uses the same local port as `-L`. |
-| Bastion stops the connection after a while | Create a new session and use its newly generated SSH command. The bastion OCID identifies the service; the SSH username in the copied command is the **session** OCID. An expired tunnel does not require another VM or stack. |
-| SSH to the bastion times out | Check this bastion's client CIDR allowlist against the workstation's current public egress IP (including any VPN) and verify that the client can make an outbound SSH connection. |
-| Managed SSH reports “Plugin Bastion not present,” but the browser tunnel works | On the **operator** instance, check **Details → Image details** and the **Bastion** row under **Management**. Managed SSH needs that plugin running; port forwarding works independently. If an older stack launched an operator on a different OS, [plan the operator image change](../README.md#4-create-the-stack-and-review-the-plan). If already on Oracle Linux 9, check the plugin status and message before changing images. |
-
-### If the UI service never appears
-
-Run these on the operator. They read the installation status and logs without changing the host:
-
-```bash
-sudo cat /var/lib/oke-hpc-control/bootstrap-status.json
-sudo systemctl status oke-hpc-control-api.service --no-pager -l
-sudo ss -ltnp 'sport = :8000'
-sudo tail -n 40 /var/log/oke-hpc-control-bootstrap.log
-```
-
-If the stage is **identity**, no process listens on 8000, and systemd says **unit not found**, installation hasn't reached the API yet. For a failure while downloading the operator package, also run `sudo tail -n 40 /tmp/oke-hpc-object-get.log`. Look for the operation, HTTP status, region, bucket, object key and request ID.
-
-For a `head_object` 404, check **both** the uploaded object and the operator's access. In the region from the error, open **Object Storage → Buckets**, select the stack's compartment and artifact bucket, then open **Objects**. Compare the full key under `releases/` with the exact key in the error. In the request URL, `%2F` represents a slash. If the specified object is missing, check the Resource Manager Apply job's object-upload resource and the package used for this stack. A different release hash is a different object. If the exact object exists, check that the operator instance matches the intended dynamic group and that its policy grants object reads for that bucket. Seeing the object as your Console user tests a different identity.
-
-Have the operator use its own identity for a read-only check. Enter the values from the failing request:
-
-```bash
-read -rp 'OCI region (for example eu-frankfurt-1): ' REGION
-read -rp 'Object Storage namespace: ' OS_NAMESPACE
-read -rp 'Artifact bucket name: ' ARTIFACT_BUCKET
-read -rp 'Full object key (including releases/): ' OBJECT_KEY
-sudo /opt/oke-hpc-bootstrap/venv/bin/oci os object head --auth instance_principal --region "$REGION" \
-  --namespace-name "$OS_NAMESPACE" --bucket-name "$ARTIFACT_BUCKET" \
-  --name "$OBJECT_KEY"
-```
-
-After the read succeeds, check the bootstrap status and local readiness URL again. Bootstrap tries up to 120 times, with 30 seconds between unsuccessful downloads. If it is still waiting, leave it running. If it already ended in failure, retain the stage, failed operation and request ID, fix and verify the cause, then follow [replace only the operator](#update-or-replace-the-operator) if this new installation needs reprovisioning. Review the plan before applying it.
 
 ## Check the workspace and workers
 
@@ -91,381 +27,7 @@ oke-hpc-api GET /api/v1/environment | jq -r .environment_name
 
 Continue when cloud-init is **done** without errors, the health response says **ready**, and the expected workload nodes are **Ready**. Check the pool name, architecture and count against the stack's `workload_pools` output. The primary RDMA pool can have an empty pool label; list its fabric-labelled workers with `kubectl get nodes -l 'oci-rdma=true,oke-rdma-mode=dranet' -o wide`. For standard pools use `kubectl get nodes -l hpc.oke.dev/network=standard -L hpc.oke.dev/pool,kubernetes.io/arch`. Management workers use `oke-hpc-role=operations`.
 
-A new VM can say **not built** for all image profiles: recipes are installed, images are built on demand. To work across reconnects, run `oke-hpc session`, then set your variables inside tmux. Detach with **Ctrl-b, d**; reconnect to the same VM and run `oke-hpc session` again. For a missing service or HTTP 503, run `oke-hpc-doctor` and check bootstrap above. Use the installed `oke-hpc-api` command in a fresh shell; there's no `api` function to define.
-
-## Grant the operator restricted access
-
-Skip this task if the stack uses its administrator access mode. For `least_privilege_rbac`, an existing **cluster administrator** applies the stack-generated permissions once. Signing in as `opc` or using `sudo` does not grant Kubernetes administrator rights.
-
-1. Open the deployed stack's **Outputs** in OCI. Copy the complete multi-document YAML **value** of `operator_rbac_manifest` into `operator-rbac.yaml` on the administrator's workstation or private admin host. Retain all YAML documents and the dynamic group OCID; omit any surrounding JSON quotation marks. The YAML grants a role to the operator identity, not to the person applying it.
-2. On an administrator's host that can reach the cluster's private API, use Bash and an OCI CLI login authorised for **this** OKE cluster. If there is already a working admin kubeconfig, keep it and check the context. Otherwise create a dedicated one:
-
-```bash
-read -rp 'OKE cluster OCID from this stack: ' CLUSTER_ID
-read -rp 'Deployment region: ' REGION
-ADMIN_DIR=$(mktemp -d "$HOME/oke-hpc-admin-XXXXXX")
-export KUBECONFIG="$ADMIN_DIR/config"
-oci ce cluster create-kubeconfig --cluster-id "$CLUSTER_ID" --region "$REGION" \
-  --file "$KUBECONFIG" --token-version 2.0.0 --kube-endpoint PRIVATE_ENDPOINT
-```
-
-<details>
-<summary>The admin workstation cannot reach the private Kubernetes API</summary>
-
-On the stack's bastion create a **port-forwarding** session to the cluster's **private API IP** and port **6443**, using the workstation public key. The stack output `operator_rbac_bastion_session_create_command` also creates this session from an authorised OCI CLI. As in the operator connection steps, copy the active session's SSH command, use the matching private key and keep it open in another terminal. Use **16443** as the local port. This is a separate tunnel from the browser tunnel; keep both sessions distinct.
-
-In the administrator shell, use the dedicated kubeconfig just generated. Keep its original CA and TLS server name while pointing it to the local tunnel:
-
-```bash
-KUBE_CLUSTER=$(kubectl config view --minify -o jsonpath='{.clusters[0].name}') &&
-  API_HOST=$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}' |
-    python3 -c 'import sys,urllib.parse; print(urllib.parse.urlparse(sys.stdin.read()).hostname)') &&
-  kubectl config set-cluster "$KUBE_CLUSTER" --server=https://127.0.0.1:16443 --tls-server-name="$API_HOST"
-```
-
-</details>
-
-3. In the same administrator shell, confirm the context and your administrator permission, then apply the reviewed manifest. It creates the namespaces before their namespaced roles:
-
-```bash
-kubectl config current-context
-kubectl get nodes
-kubectl auth can-i create clusterrolebindings.rbac.authorization.k8s.io
-# Continue only in the intended cluster after the previous command says yes.
-kubectl apply -f operator-rbac.yaml
-```
-
-4. In the **operator's normal** session run `kubectl auth can-i list nodes` and `kubectl get nodes`. Expect `yes` and this cluster's nodes. If you get `Forbidden`, compare the group OCID in the binding with the stack's `operator_dynamic_group_id` output. Restricted access leaves cluster-level Dranet installation and writing pull secrets to an authorised administrator. Use that person's kubeconfig only for those steps, then return to the normal operator identity.
-
-## Prepare images and pull secrets
-
-Do this once for the type of worker and workload you want to test. **Already have the right digest?** Skip the build and publish steps. Check the pull secret in step 3. A digest looks like `registry/namespace/repository@sha256:…`; a VM image OCID or a local Podman image ID won't work here.
-
-| What will run | Image to prepare | Which builder |
-| --- | --- | --- |
-| Host checks and RDMA pair validation | `tools` | Provisioned x86 operator |
-| LAMMPS copper or OpenFOAM cavity | `science` | Build for the workers' architecture |
-| llama.cpp on supported Intel AVX-512 workers; compare GGML and oneMKL | `inference` | Provisioned x86 operator |
-| Native GGML inference on other x86 or Arm CPUs | `inference-portable` on an x86 operator; `inference` with the native build script on Arm | Match the worker architecture; use GGML on Arm |
-
-### 1. Build the image on the operator
-
-For an RDMA first run, choose `tools`; for a first CPU-only test choose the appropriate inference image. Run these in the operator's Bash shell:
-
-```bash
-read -rp 'Image profile (tools, science, inference or inference-portable): ' PROFILE
-oke-hpc check "$PROFILE" && oke-hpc status "$PROFILE"
-```
-
-If it says **not built** and the space check passed, run `oke-hpc build "$PROFILE"`, then `oke-hpc logs "$PROFILE"`. For example, `oke-hpc build tools` builds the host-check image. The build runs as a service: after a disconnect, enter the profile again and use `oke-hpc status "$PROFILE"`. Continue when it says **built**. If space is low, run `df -h /var/lib/containers/storage /var/tmp` and `sudo podman system df -v`. When both paths share a filesystem the build allowances are 8 GiB for tools, 16 GiB for science, and 40 GiB for inference. Check whether a prior build is still active before starting another or removing its layers.
-
-### 2. Sign in to OCI Container Registry (OCIR) and publish
-
-The default private repository for tools, simulations and inference is **`hpc-benchmarks`**. The user who pushes needs write access there; workers pulling the image need read access. If you use another repository, enter its full image reference in the UI.
-
-| Credential | Where to find it / what to enter |
-| --- | --- |
-| **Registry host** | On a configured operator, `oke-hpc registry` prints the regional host. You can also copy the hostname at the start of the repository path in the OCI Console. For Frankfurt it is `fra.ocir.io`. Omit `https://` and the repository path. |
-| **Registry username** | Open **OCI Console → profile menu → Tenancy details** and copy the **Object Storage namespace**. Add `/` and the username from your OCI profile. If the profile shows `domain/username`, copy both parts exactly. For example, `exampleteam/Default/alice@example.org` uses the tenancy namespace `exampleteam`. |
-| **Registry auth token/password** | In that user's profile, choose **My profile / User settings → Tokens and keys → Auth tokens → Generate token**. Give it a description, generate it and store it while visible. At the hidden password prompt use this token; the Console sign-in password won't work. |
-
-On the operator, enter the registry host from your repository path or `oke-hpc registry`. Use that host for both the login and the push.
-
-```bash
-read -rp 'Registry host: ' REG_HOST &&
-  read -rp 'Registry username (namespace/[domain/]username): ' REG_USER &&
-  sudo podman login --username "$REG_USER" "$REG_HOST"
-```
-
-Paste the OCI auth token at the hidden password prompt. Continue after **Login Succeeded!** If it says `invalid username/password`, check the tenancy namespace, the exact profile username and the token from that same account. Always supply the regional host; a bare `sudo podman login` can contact a different registry.
-
-**On a configured operator**, run `oke-hpc publish "$PROFILE"`. For example, `oke-hpc publish tools` finds or creates the private default repository in the project compartment and pushes the tools image. Automatic repository setup uses the operator dynamic group's `REPOSITORY_INSPECT` and `REPOSITORY_CREATE` permissions in that compartment. The profile determines the tag: `tools` → `tools`, `science` → `benchmark`, `inference` → `cpu`, `inference-portable` → `cpu-portable`. If you see **A project compartment and region must be configured** or already have a repository, use the following path instead.
-
-#### Publish to an existing repository
-
-1. In the OCI Console select your deployment region, search for **Container Registry** and open the **project compartment**. Confirm `hpc-benchmarks` is a **private, standard** repository there. If it doesn't exist and you have permission, select **Create repository**, choose the project compartment, enter `hpc-benchmarks`, select **Standard** and **Private**, and create it. Otherwise ask the compartment owner to create it and grant your publishing user write access.
-2. On the operator, after the login above, run this example for a completed **inference** build. The OCI CLI reads the operator tenancy's Object Storage namespace. Podman uses your registry login for the push.
-
-```bash
-read -rp 'OCI region for the repository: ' REGION &&
-  read -rp 'Registry host used for login: ' REG_HOST &&
-  OCIR_NS=$(oci os ns get --auth instance_principal --region "$REGION" \
-  --query data --raw-output) &&
-  oke-hpc publish inference "$REG_HOST/$OCIR_NS/hpc-benchmarks"
-```
-
-3. Save the whole reference ending in `@sha256:…` from the last line. Paste it into the matching image field in the UI. To retrieve it later, run `oke-hpc status inference`. For another profile, substitute `tools`, `science` or `inference-portable` for `inference`. To push to a different existing repository, change only the repository name at the end of the path.
-
-A full path (`host/namespace/repository`, without a tag or digest) skips the operator's repository lookup and creation. A short name still requires a configured project compartment and region. If the namespace command fails, copy **Object Storage namespace** from **Tenancy details**, enter it with `read -rp 'Object Storage namespace: ' OCIR_NS`, and run just the `oke-hpc publish` line. If the push returns **403** after a successful login, confirm your user can write to that specific repository. Correct the issue and retry the push; the completed local build can be reused.
-
-<details>
-<summary>Build a private Arm image using a native Arm builder</summary>
-
-Start in Bash as `opc` on your configured OKE HPC operator. Type every command below there. Commands beginning with `ssh` run the quoted part on a separate native ARM64 Linux VM. The operator keeps its current architecture and continues to manage your cluster.
-
-This builds the project's **GGML inference baseline** or its **science** container, publishes it to your private OCI Container Registry (OCIR) repository, and returns the digest to the operator. If your release already supplies a compatible published digest, use it and start at step 5. Ampere's vendor-optimized llama.cpp is a separate benchmark image.
-
-#### 1. Check the operator and choose what to build
-
-Start a persistent terminal before setting the variables. If your Bastion session expires, reconnect to the same operator and run `tmux attach -t arm-build`.
-
-```bash
-tmux new -s arm-build
-```
-
-Inside tmux, choose `inference` for llama.cpp or change the first line to `KIND=science` for LAMMPS/OpenFOAM. Keep this Bash session for all steps.
-
-```bash
-KIND=inference
-PROJECT=/opt/oke-hpc-control/project
-SSH=(ssh)
-set -o pipefail
-test -r "$PROJECT/provisioning/build-native-image.sh" &&
-  test -d "$PROJECT/workloads/$KIND" &&
-  curl -fsS http://127.0.0.1:8000/health/ready &&
-  printf '\nOperator ready\n'
-```
-
-Continue after **Operator ready**. To detach from tmux, press **Ctrl-b**, then **d**. If the recipe is missing or readiness fails, check `sudo tail -n 60 /var/log/oke-hpc-control-bootstrap.log` and complete operator bootstrap first.
-
-Find the regional registry and prepare the default repository. Confirm the helper reports **private**. If you use another private repository, substitute its name wherever `hpc-benchmarks` appears.
-
-```bash
-REGISTRY=$(oke-hpc registry) &&
-  oke-hpc repo hpc-benchmarks --create
-```
-
-Enter your OCIR publishing username, including the tenancy's Object Storage namespace and, where applicable, the identity domain. For example, the format is `namespace/Default/username`. Use an identity allowed to push to the repository. You will enter its OCI auth token at a hidden prompt in step 4.
-
-```bash
-read -rp 'OCIR push username (namespace/[domain/]username): ' PUSH_USER
-REPO="$REGISTRY/${PUSH_USER%%/*}/hpc-benchmarks"
-printf 'Destination: %s\n' "$REPO"
-```
-
-#### 2. Connect to a native ARM builder
-
-Use a dedicated ARM64 Linux VM reachable over SSH from the operator. Ubuntu uses the login `ubuntu`; Oracle Linux typically uses `opc`. The builder needs sudo, DNS, outbound access to the base image registry, OS package mirrors, GitHub, Hugging Face (inference), and OCIR. The helper requires **40 GiB free for inference** or **16 GiB for science** on both the Podman storage filesystem and `/var/tmp`.
-
-**Already have a builder?** Enter the real SSH destination. If it requires a specific identity already authorized on the builder, set `SSH=(ssh -i "$HOME/.ssh/your-builder-key" -o IdentitiesOnly=yes)` first. An existing SSH config alias also works.
-
-```bash
-read -rp 'ARM builder SSH destination (user@private-IP or SSH alias): ' BUILDER
-```
-
-**Need a builder?** Use the optional OCI launch instructions at the end of this guide. They set `SSH` and `BUILDER`. Then continue here.
-
-```bash
-"${SSH[@]}" "$BUILDER" 'hostname; uname -m; id -un'
-```
-
-Verify the SSH host fingerprint on first connection. The architecture must read **aarch64**. A timeout points to routing or TCP 22 access between the operator and builder. For `Permission denied (publickey)`, verify the login user and the public key authorized on that VM.
-
-#### 3. Prepare the builder and copy the installed recipe
-
-On an Ubuntu builder, run this once. An Oracle Linux builder can use `sudo dnf install -y podman tar gzip` inside the SSH command instead. If the tools are already installed, go straight to the disk check.
-
-```bash
-"${SSH[@]}" -t "$BUILDER" 'sudo apt-get update && sudo apt-get install -y podman tar gzip'
-```
-
-```bash
-"${SSH[@]}" -t "$BUILDER" 'store=$(sudo podman info --format "{{.Store.GraphRoot}}") && sudo df -h "$store" /var/tmp'
-```
-
-Copy only the native helper and your chosen workload directory from the running operator. The new directory on the builder keeps this run and its digest together.
-
-```bash
-BUILD_DIR=$("${SSH[@]}" "$BUILDER" 'mktemp -d "$HOME/oke-hpc-arm.XXXXXXXX"') &&
-  tar -C "$PROJECT" -czf - provisioning/build-native-image.sh "workloads/$KIND" |
-    "${SSH[@]}" "$BUILDER" "tar -xzf - -C '$BUILD_DIR'" &&
-  printf 'Builder directory: %s\n' "$BUILD_DIR"
-```
-
-#### 4. Build, push, and retrieve the digest
-
-The remote build command checks for `aarch64` again before invoking the native helper. Log in **on the builder** using the publishing user's OCIR auth token at Podman's password prompt. The helper uses rootful Podman, so the login also uses `sudo podman`. Run the build after the login succeeds.
-
-```bash
-printf -v LOGIN_CMD 'sudo podman login --username %q %q' "$PUSH_USER" "$REGISTRY"
-printf -v BUILD_CMD 'test "$(uname -m)" = aarch64 && cd %q && bash provisioning/build-native-image.sh %q %q' "$BUILD_DIR" "$KIND" "$REPO"
-"${SSH[@]}" -t "$BUILDER" "$LOGIN_CMD" &&
-  "${SSH[@]}" -t "$BUILDER" "$BUILD_CMD"
-```
-
-Expect **Native arm64 build** and a final line ending in `@sha256:…`. The helper saves it in `$BUILD_DIR/inference-arm64.image` or `$BUILD_DIR/science-arm64.image` on the builder. Fetch and validate it before saving the reference on the operator:
-
-```bash
-IMAGE=$("${SSH[@]}" "$BUILDER" "cat '$BUILD_DIR/$KIND-arm64.image'") &&
-  [[ "$IMAGE" == "$REPO"@sha256:* && ${IMAGE##*@sha256:} =~ ^[[:xdigit:]]{64}$ ]] &&
-  printf '%s\n' "$IMAGE" | tee "$HOME/$KIND-arm64.image"
-```
-
-If only the push failed, fix the OCIR login or repository write permission. Reuse the built local tag on the builder:
-
-```bash
-"${SSH[@]}" -t "$BUILDER" "cd '$BUILD_DIR' && sudo podman push --digestfile pushed.digest '$REPO:$KIND-arm64' && { printf '%s@' '$REPO'; cat pushed.digest; } > '$KIND-arm64.image'"
-```
-
-Run the retry only after the helper reported a successful local build and a failed push. Then repeat the digest retrieval above. If you reconnect later, the saved operator file contains the reference needed for the test.
-
-#### 5. Give the ARM worker access and run one test
-
-On the operator, confirm the context, workload namespace and ARM worker. Choose a Ready node in the intended pool.
-
-```bash
-kubectl config current-context
-WORK_NS=$(oke-hpc namespace)
-printf 'Workload namespace: %s\n' "$WORK_NS"
-kubectl get nodes -l kubernetes.io/arch=arm64 -L hpc.oke.dev/pool,node.kubernetes.io/instance-type
-kubectl -n "$WORK_NS" get secret ocir-pull -o name
-```
-
-Reuse a working `ocir-pull` secret with read access to this repository. For a new namespace or secret, run the block below using an identity authorized for that namespace. The helper verifies access to the **exact digest** with the worker's read credentials before writing the secret. For a shared namespace, use credentials covering its other workload images too. This example covers the workload namespace used for the ARM test.
-
-```bash
-IMAGE=$(cat "$HOME/$KIND-arm64.image") &&
-  kubectl create namespace "$WORK_NS" --dry-run=client -o yaml |
-    kubectl apply --server-side -f - &&
-  python3.11 "$PROJECT/provisioning/create-pull-secrets.py" \
-    --workload-only --namespace "$WORK_NS" --verify-image "$IMAGE" &&
-  kubectl -n "$WORK_NS" get secret ocir-pull -o name
-```
-
-If Kubernetes reports `Forbidden`, have the cluster administrator run that setup with the workload namespace printed above. The hidden password prompt takes an **OCIR auth token**.
-
-- **Inference:** In **Benchmarks**, choose **Test CPU inference → Scale independent model replicas**, select the Arm pool and worker, and enter the published inference digest. Use secret `ocir-pull`, **GGML**, one Ready worker, 8 threads, 32 output tokens, and one repeat. Choose a worker with at least eight available physical cores. A passing trial with a reported output token rate verifies the worker pulled and executed the image.
-- **Science:** In **Benchmarks → Test LAMMPS**, choose **Run a one-worker baseline**, select the Arm pool and one worker, then save the digest under **Science image**. Review and start the quick check.
-
-#### Optional: Create a private builder from the operator shell
-
-Use this path only if you need a new VM and have authorization to incur its compute and storage charges. The example launches a standalone Ubuntu ARM VM with 4 OCPUs, 24 GB RAM and a 100 GB boot volume. It requires a compatible shape and available capacity in the chosen availability domain. Use a private subnet with outbound internet access and SSH ingress from the operator; its security rules must also allow package downloads. The default operator IAM policy does not grant general instance launch permissions. Where necessary, an authorized Compute administrator can launch the same VM with your generated **public** key and give you its private IP.
-
-**A. Create an SSH identity on the operator** if you do not already have an appropriate one. Keep the private key there. The following reuses this named key on repeat visits.
-
-```bash
-mkdir -p -m 700 "$HOME/.ssh"
-KEY="$HOME/.ssh/oke-hpc-arm-builder"
-if [[ ! -e "$KEY" && ! -e "$KEY.pub" ]]; then
-  ssh-keygen -t rsa -b 3072 -f "$KEY" -C oke-hpc-arm-builder
-fi
-SSH=(ssh -i "$KEY" -o IdentitiesOnly=yes)
-cat "$KEY.pub"
-```
-
-**B. Select placement and an ARM-compatible image.** These commands use the operator's instance principal if it has launch permissions. The availability domain and subnet must be valid for your builder. For an existing routed setup that requires an NSG, include its OCID using `--nsg-ids` when launching.
-
-```bash
-CFG=/etc/oke-hpc-control/config.json
-REGION=$(sudo jq -er .region "$CFG")
-COMPARTMENT=$(sudo jq -er .compartment_id "$CFG")
-OCI=(oci --auth instance_principal --region "$REGION")
-SHAPE=VM.Standard.A1.Flex
-read -rp 'Full availability-domain name for the builder: ' AD
-read -rp 'Private builder subnet OCID: ' SUBNET
-"${OCI[@]}" compute image list --compartment-id "$COMPARTMENT" \
-  --shape "$SHAPE" --operating-system 'Canonical Ubuntu' --operating-system-version '24.04' \
-  --all --sort-by TIMECREATED --sort-order DESC \
-  --query 'data[:5].{Image:"display-name",OCID:id}' --output table
-```
-
-**C. Launch one VM.** Choose an Ubuntu ARM64 image from the returned list. If there are no images, verify regional availability before continuing. Record the instance OCID printed by this command. If a previous launch timed out, look for the instance in Compute before retrying.
-
-```bash
-read -rp 'ARM64 image OCID from the list: ' IMAGE_ID
-BUILDER_ID=$("${OCI[@]}" compute instance launch \
-  --compartment-id "$COMPARTMENT" --availability-domain "$AD" \
-  --display-name oke-hpc-arm-builder --shape "$SHAPE" \
-  --shape-config '{"ocpus":4,"memoryInGBs":24}' \
-  --image-id "$IMAGE_ID" --subnet-id "$SUBNET" --assign-public-ip false \
-  --boot-volume-size-in-gbs 100 --ssh-authorized-keys-file "$KEY.pub" \
-  --wait-for-state RUNNING --query data.id --raw-output) &&
-  printf 'Builder instance: %s\n' "$BUILDER_ID"
-```
-
-**D. Get its private address and return to step 2.** SSH may take a moment to start after the instance reaches RUNNING.
-
-```bash
-PRIVATE_IP=$("${OCI[@]}" compute instance list-vnics --instance-id "$BUILDER_ID" \
-  --query 'data[0]."private-ip"' --raw-output) &&
-  BUILDER="ubuntu@$PRIVATE_IP" &&
-  printf 'Builder SSH destination: %s\n' "$BUILDER"
-```
-
-When the image is published and the worker test passes, you can retire a dedicated temporary builder by its recorded OCID through OCI Compute. Check whether you want to retain its boot volume and build cache. The published digest remains in OCIR.
-
-[OCI CLI launch reference](https://docs.oracle.com/en-us/iaas/tools/oci-cli/latest/oci_cli_docs/cmdref/compute/instance/launch.html) · [OCI CLI VNIC lookup](https://docs.oracle.com/en-us/iaas/tools/oci-cli/latest/oci_cli_docs/cmdref/compute/instance/list-vnics.html)
-
-</details>
-
-### 3. Give Kubernetes permission to pull
-
-On the operator, run `kubectl config current-context` and `oke-hpc namespace`. New deployments use `hpc-workloads`; existing deployments can still use `rdma-workloads`. Both CPU and RDMA benchmarks run in the configured workload namespace. Podman on the operator and Kubernetes on a worker use separate credentials. For workers, choose a registry user with **read** access to the image.
-
-Use one of the commands below. Enter the digest printed by **publish** (including the host), then the three registry fields from step 2. The helper reads the manifest from OCIR with those credentials **before** it writes the secret. It does not download the image layers. On an updated VM that lacks Skopeo, install it once with `sudo dnf install -y skopeo`.
-
-**Standard pools only**:
-
-```bash
-WORK_NS=$(oke-hpc namespace) &&
-  kubectl create namespace "$WORK_NS" --dry-run=client -o yaml | kubectl apply --server-side -f - &&
-  read -rp 'Published image (full path including @sha256 digest): ' IMAGE &&
-  python3.11 /opt/oke-hpc-control/project/provisioning/create-pull-secrets.py --workload-only --namespace "$WORK_NS" --verify-image "$IMAGE" &&
-  kubectl -n "$WORK_NS" get secret ocir-pull -o name
-```
-
-**RDMA or mixed pools** (also sets up credentials for host diagnostics):
-
-```bash
-WORK_NS=$(oke-hpc namespace) &&
-  kubectl create namespace "$WORK_NS" --dry-run=client -o yaml | kubectl apply --server-side -f - &&
-  kubectl create namespace oke-rdma-diagnostics --dry-run=client -o yaml | kubectl apply --server-side -f - &&
-  read -rp 'Published image (full path including @sha256 digest): ' IMAGE &&
-  python3.11 /opt/oke-hpc-control/project/provisioning/create-pull-secrets.py --namespace "$WORK_NS" --verify-image "$IMAGE" &&
-  kubectl -n "$WORK_NS" get secret ocir-pull -o name &&
-  kubectl -n oke-rdma-diagnostics get secret ocir-pull -o name
-```
-
-Expect `Read the image manifest with these credentials` followed by `secret/ocir-pull`. Enter the **secret name** `ocir-pull` in the UI. If your tools and inference images live in different repositories, grant the pull identity read access to both. With restricted Kubernetes access, have the cluster administrator run these steps with the authorised kubeconfig, the helper from this project and the namespace printed by the operator. The administrator can set `WORK_NS` to that name directly.
-
-#### If a worker cannot pull its image
-
-Read the newest failed trial. If its pod still exists, run `kubectl -n "$WORK_NS" get pod POD_NAME -o jsonpath='{.spec.imagePullSecrets[*].name}{"\n"}'`. If the runner removed it, use the pod spec in that trial's diagnostics. Check the secret type with `kubectl -n "$WORK_NS" get secret ocir-pull -o jsonpath='{.type}{"\n"}'`; expect `kubernetes.io/dockerconfigjson`. To see which registry host it covers without displaying credentials:
-
-```bash
-kubectl -n "$WORK_NS" get secret ocir-pull -o json |
-  jq -r '.data[".dockerconfigjson"] | @base64d | fromjson | .auths | keys[]'
-```
-
-| Worker error | What to do |
-| --- | --- |
-| `namespace … not found` / `FailedToRetrieveImagePullSecret` | Check the active cluster and workload namespace. Create the secret there with step 3. |
-| `Anonymous users are only allowed read access on public repos` | Check that the pod references `ocir-pull` and that its host matches the first part of the image (e.g. `fra.ocir.io`). On an older RDMA installation, save `ocir-pull` in **Setup & validation → Existing image pull secret**. Keep the repository private. |
-| `unable to retrieve auth token … Unauthorized` | Open your OCI profile and copy the exact username, including the identity domain if shown. Use that user's **OCI auth token**. Verify access to the exact digest; a login can succeed while permission to read a particular repository is missing. Rerun step 3 to replace the saved credentials. |
-| `manifest unknown` / `exec format error` | For the former, copy the full published path and digest from `oke-hpc status`. For the latter, select an image built for the worker architecture. |
-
-**On an operator that has not been updated:** keep its current namespace, usually `rdma-workloads`. Its older secret helper cannot verify a digest. Use this instead to verify credentials and save exactly what worked. First run `command -v skopeo || sudo dnf install -y skopeo`. Then run:
-
-```bash
-(
-  set -eo pipefail
-  umask 077
-  WORK_NS=rdma-workloads
-  read -rp 'Full private image including @sha256 digest: ' IMAGE
-  HOST=${IMAGE%%/*}
-  read -rp 'OCIR username (namespace/[domain/]username): ' OCIR_USER
-  read -rsp 'OCI auth token: ' TOKEN; printf '\n'
-  DIR=$(mktemp -d); trap 'rm -rf -- "$DIR"' EXIT
-  printf '%s' "$TOKEN" | skopeo login --authfile "$DIR/auth.json" --username "$OCIR_USER" --password-stdin "$HOST"
-  unset TOKEN
-  skopeo inspect --raw --tls-verify=true --authfile "$DIR/auth.json" "docker://$IMAGE" >/dev/null
-  kubectl -n "$WORK_NS" create secret generic ocir-pull --type=kubernetes.io/dockerconfigjson \
-    --from-file=.dockerconfigjson="$DIR/auth.json" --dry-run=client -o json |
-    kubectl apply --server-side --field-manager=rdma-registry-setup -f -
-)
-```
-
-Start one new trial on one idle worker after the check succeeds. Use **Check workers and continue missing trials** only after verifying that the saved run uses the right image and pull-secret name.
+A new VM can say **not built** for all image profiles: recipes are installed, images are built on demand. To work across reconnects, run `oke-hpc session`, then set your variables inside tmux. Detach with **Ctrl-b, d**; reconnect to the same VM and run `oke-hpc session` again. For a missing service or HTTP 503, run `oke-hpc-doctor` and follow the [bootstrap checks](ACCESS.md#if-the-ui-service-never-appears). Use the installed `oke-hpc-api` command in a fresh shell; there's no `api` function to define.
 
 ## Measure inference
 
@@ -665,7 +227,7 @@ Keep the shared namespace and DeviceClass. For your own application, set the Pod
 
 ## Run the science script directly
 
-1. If you used the sample, release its claim first. Reuse a published **science image** digest, or run `oke-hpc check science` and `oke-hpc build science`. When `oke-hpc status science` says **built**, log in and publish as in [image preparation](#prepare-images-and-pull-secrets), using `oke-hpc publish science`. Keep the new digest.
+1. If you used the sample, release its claim first. Reuse a published **science image** digest, or run `oke-hpc check science` and `oke-hpc build science`. When `oke-hpc status science` says **built**, log in and publish as in [image preparation](IMAGE-PULL-SECRET.md#prepare-images-and-pull-secrets), using `oke-hpc publish science`. Keep the new digest.
 2. In `oke-hpc session`, run `oke-hpc-api GET /api/v1/benchmarks/catalog | jq '.workers[] | {name,device,eligible,reasons}'`. Choose two eligible nodes with the same RDMA device. Verify the port for the selected physical interface on both workers (for example `mlx5_2:1` when `mlx5_2/1` is the active link on that interface).
 3. Start this **strong scaling** sample. It holds the copper simulation size fixed. The one-worker trial runs locally; the pair runs once over RDMA and once over TCP.
 
@@ -822,7 +384,7 @@ The v2.10.0 operator installs the RDMA application in `/opt/oke-rdma-control`. I
 2. [Build the v2.19.0 main ORM archive](../README.md#3-build-the-resource-manager-zip). Edit the **same Resource Manager stack** and upload that archive. Keep the existing environment name (`oke-rdma` was the default), workload namespace (`rdma-workloads` on v2.10.0), Kubernetes version, network ranges, IAM settings and placement. Set the first workload pool to **RDMA** for an existing RDMA pool and enter its deployed shape, image OCID, AD and worker count. The new-stack defaults describe a standard CPU pool.
 3. Review the separate management pool, its shape and worker count. v2.19.0 provisions this pool for cluster services. Select an approved Oracle Linux 9 operator image and at least 100 GiB of operator boot storage for image builds. Increase **Operator bootstrap generation** to request the operator replacement. Leave **Shared file storage** disabled unless you also intend to configure an export.
 4. Run **Plan**. Check the management pool, operator replacement, operator payload and IAM changes. Inspect every proposed deletion or replacement. If the cluster, a Compute Cluster or a workload pool would be replaced unexpectedly, keep the running stack and reconcile the saved variables before applying. Apply only the plan you reviewed.
-5. Once Apply succeeds, use the new operator IP to create [Bastion sessions](#connect-to-the-private-operator). Update any dynamic-group rule tied to the old instance OCID. On the new operator, run the checks below. For restricted Kubernetes access, have a cluster administrator apply the new [RBAC manifest](#grant-the-operator-restricted-access). Re-enter deployment-specific application settings as needed, then verify worker inventory and run a single test before scheduling a comparison.
+5. Once Apply succeeds, use the new operator IP to create [Bastion sessions](ACCESS.md#connect-to-the-private-operator). Update any dynamic-group rule tied to the old instance OCID. On the new operator, run the checks below. For restricted Kubernetes access, have a cluster administrator apply the new [RBAC manifest](IAM.md#grant-the-operator-restricted-access). Re-enter deployment-specific application settings as needed, then verify worker inventory and run a single test before scheduling a comparison.
 
 ```bash
 sudo cloud-init status --wait --long
@@ -834,7 +396,7 @@ curl -fsS http://127.0.0.1:8000/health/ready
 
 ### Maintain a v2.19.0 operator
 
-Changes to pool size or File Storage belong in the stack that owns those resources. Keep the operator bootstrap generation unchanged for a storage-only edit. Check the [claim and workload mount](UI.md#configure-file-storage-in-resource-manager) after Apply. Application-only and CLI-only update archives patch the named components on compatible installations. They do not provision a complete operator workspace.
+Changes to pool size or File Storage belong in the stack that owns those resources. Keep the operator bootstrap generation unchanged for a storage-only edit. Check the [claim and workload mount](FILE-STORAGE.md#configure-file-storage-in-resource-manager) after Apply. Application-only and CLI-only update archives patch the named components on compatible installations. They do not provision a complete operator workspace.
 
 ## Stop workloads or remove the environment
 
@@ -842,11 +404,11 @@ To **pause compute**, stop application controllers, release their claims, then u
 
 ## If a step stops
 
-Set `WORK_NS=$(oke-hpc namespace)` before running the workload commands below. For registry errors start with [If a worker cannot pull its image](#if-a-worker-cannot-pull-its-image).
+Set `WORK_NS=$(oke-hpc namespace)` before running the workload commands below. For registry errors start with [If a worker cannot pull its image](IMAGE-PULL-SECRET.md#if-a-worker-cannot-pull-its-image).
 
 | If you see | Check next |
 | --- | --- |
-| `A project compartment and region must be configured` during publish | Use [Publish to an existing repository](#publish-to-an-existing-repository). It shows the namespace command and full OCIR path; you can use the image you already built. |
+| `A project compartment and region must be configured` during publish | Use [Publish to an existing repository](IMAGE-PULL-SECRET.md#publish-to-an-existing-repository). It shows the namespace command and full OCIR path; you can use the image you already built. |
 | `FailedToRetrieveImagePullSecret` or `ImagePullBackOff` | Run `kubectl -n oke-rdma-diagnostics get events --sort-by=.metadata.creationTimestamp` (use the namespace from `oke-hpc namespace` for workload pods). Missing secret: check its name and namespace. `unauthorized`: check host, username/domain, token and repository read permission. `manifest unknown`: check the pushed digest. |
 | Host report has `facts: {}` and lists several failures | Inventory did not complete. Read the diagnostic pod's events and report first. If facts are present, check the **selected** physical interface, carrier, parent IPv4 and MTU 4220. Other ports may be down. |
 | Pod pending or no free workers | Run `kubectl get resourceclaims -A` and `kubectl -n "$WORK_NS" get pods -o wide`. Find the claim's consumer; stop only your own completed workload before releasing its claim. |
