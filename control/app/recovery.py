@@ -57,7 +57,7 @@ _PROFILES['rdma-recovery-assessment'] = DiagnosticProfile(
 
 
 def state_dir():
-    return Path(os.environ.get('HPC_CONTROL_RECOVERY_DIR', '/var/lib/oke-rdma-control/recovery'))
+    return Path(os.environ.get('HPC_CONTROL_RECOVERY_DIR', '/var/lib/oke-hpc-control/recovery'))
 
 
 def save(path, value):
@@ -82,16 +82,19 @@ def guard(action):
         raise ProviderError('RDMA recovery protection remains active. Finish the recorded recovery from worker details before another operation.')
 
 
-def documents(name, node):
+def documents(name, node, *, denial_message='OKE_RDMA_RECOVERY_GUARD: worker protected during confirmed RDMA recovery'):
     # Covers normal pod creation with nodeName and scheduler/direct Binding requests.
-    predicate = "request.resource.resource == 'pods' ? (!has(object.spec.nodeName) || object.spec.nodeName != " + json.dumps(node) + ") : object.target.name != " + json.dumps(node)
+    target = json.dumps(node)
+    # Both binding routes carry a Binding. Dispatch on its kind; subResource can be absent on Pod CREATE.
+    predicate = ("request.resource.group == 'resource.k8s.io' ? false : "
+                 f"request.kind.kind == 'Pod' ? (!has(object.spec.nodeName) || object.spec.nodeName != {target}) : "
+                 f"request.kind.kind == 'Binding' && object.target.name != {target}")
     policy = {'apiVersion': 'admissionregistration.k8s.io/v1', 'kind': 'ValidatingAdmissionPolicy',
               'metadata': {'name': name}, 'spec': {'failurePolicy': 'Fail',
               'matchConstraints': {'resourceRules': [{'apiGroups': [''], 'apiVersions': ['v1'],
                   'operations': ['CREATE'], 'resources': ['pods', 'pods/binding', 'bindings']},
                   {'apiGroups':['resource.k8s.io'], 'apiVersions':['v1'], 'operations':['CREATE'], 'resources':['resourceclaims','resourceclaimtemplates']}]},
-              'validations': [{'expression': "request.resource.group == 'resource.k8s.io' ? false : request.subResource == 'binding' ? object.target.name != " + json.dumps(node) + ' : (' + predicate + ')',
-                               'message': 'OKE_RDMA_RECOVERY_GUARD: worker protected during confirmed RDMA recovery'}]}}
+              'validations': [{'expression': predicate, 'message': denial_message}]}}
     binding = {'apiVersion': 'admissionregistration.k8s.io/v1', 'kind': 'ValidatingAdmissionPolicyBinding',
                'metadata': {'name': name}, 'spec': {'policyName': name, 'validationActions': ['Deny']}}
     return [policy, binding]
@@ -123,7 +126,7 @@ class Recovery:
         # Conservative: any claims/templates in the cluster prevent recovery, including pending reservations.
         for resource in ['resourceclaims', 'resourceclaimtemplates']:
             if self.p._json(['get', resource, '-A']).get('items'):
-                raise ProviderError('Release all resource claims/templates before recovery; pending reservations also block it.')
+                raise ProviderError('Worker operation blocked by resource claims or claim templates. Review their owners, including pending reservations.')
         for pod in self.p._json(['get', 'pods', '-A', '--field-selector', 'spec.nodeName=' + name]).get('items', []):
             meta = pod['metadata']
             if meta.get('name') == own_pod and meta.get('namespace') == 'oke-rdma-diagnostics':

@@ -55,7 +55,7 @@ def test_unsupported_actions_rejected():
 
 
 def test_frozen_job_payload_and_duplicate_guard():
-    r=client.post('/api/v1/jobs',headers=AUTH,json={'action':'rdma_validation','confirmation':'oke-rdma-demo'})
+    r=client.post('/api/v1/jobs',headers=AUTH,json={'action':'rdma_validation','confirmation':'oke-hpc-demo'})
     assert r.status_code==200 and r.json()['payload']['settings']['rdma_tos']==41
     assert client.post('/api/v1/jobs',headers=AUTH,json={'action':'preflight'}).status_code==409
     assert client.put('/api/v1/diagnostics/image',headers=AUTH,json={'image':'r@sha256:'+'a'*64}).status_code==409

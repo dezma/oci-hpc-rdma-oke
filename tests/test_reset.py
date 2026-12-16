@@ -22,8 +22,8 @@ class ResetProvider(LiveProvider):
         self.ds=resource('DaemonSet','dranet','kube-system',template={'spec':{'nodeSelector':{'oci-rdma':'true','oke-rdma-mode':'dranet'}}})
         self.helm=True;self.helm_metadata={'name':'dranet','namespace':'kube-system','revision':1,'chart':'dranet','version':'1.5.0'}
         self.dc=resource('DeviceClass','dra.net',**deepcopy(reset.dranet.DEVICE_CLASS['spec']))
-        self.claims=[resource('ResourceClaim','test-claim','rdma-workloads',labels,devices={'requests':[{'exactly':{'deviceClassName':'dra.net'}}]})]
-        self.pods=[resource('Pod','test-pod','rdma-workloads',labels)]
+        self.claims=[resource('ResourceClaim','test-claim','hpc-workloads',labels,devices={'requests':[{'exactly':{'deviceClassName':'dra.net'}}]})]
+        self.pods=[resource('Pod','test-pod','hpc-workloads',labels)]
         self.slices=[resource('ResourceSlice','test-slice',driver='dra.net',nodeName='worker-1')]
         self.templates=[];self.mutations=[];self.calls=[];self.fail_uninstall=False;self.conflict=False;self.extra_manifest=''
         self.stages=[]
@@ -104,7 +104,7 @@ def test_application_users_block_reset_without_mutation(tmp_path,type):
     if type=='allocated-claim':
         c=resource('ResourceClaim','application','app');c['status']={'allocation':{'devices':{'results':[{'driver':'dra.net'}]}}};p.claims.append(c)
     if type=='template':p.templates.append(resource('ResourceClaimTemplate','application','app',spec={'devices':{'requests':[{'exactly':{'deviceClassName':'dra.net'}}]}}))
-    if type=='foreign-consumer':p.pods.append(resource('Pod','foreign','rdma-workloads',resourceClaims=[{'resourceClaimName':'test-claim'}]))
+    if type=='foreign-consumer':p.pods.append(resource('Pod','foreign','hpc-workloads',resourceClaims=[{'resourceClaimName':'test-claim'}]))
     preview=reset.plan(p)
     assert not preview['can_reset'] and preview['blockers']
     with pytest.raises(ProviderError,match='Reset blocked'):reset.execute(p,preview['plan_id'],tmp_path)
@@ -153,9 +153,9 @@ def test_reset_api_requires_preview_and_distinct_typed_confirmation():
     assert client.get('/api/v1/reset-plan').status_code==401
     preview=client.get('/api/v1/reset-plan',headers=AUTH).json()
     assert preview['can_reset']
-    body={'action':'reset_rdma','confirmation':'oke-rdma-demo','reset_plan_id':preview['plan_id']}
+    body={'action':'reset_rdma','confirmation':'oke-hpc-demo','reset_plan_id':preview['plan_id']}
     assert client.post('/api/v1/jobs',headers=AUTH,json=body).status_code==400
-    body['confirmation']='RESET oke-rdma-demo';body['reset_plan_id']='1'*64
+    body['confirmation']='RESET oke-hpc-demo';body['reset_plan_id']='1'*64
     assert client.post('/api/v1/jobs',headers=AUTH,json=body).status_code==409
     body['reset_plan_id']=preview['plan_id']
     assert client.post('/api/v1/jobs',headers=AUTH,json=body).status_code==200

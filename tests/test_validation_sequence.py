@@ -70,7 +70,7 @@ def test_validation_startup_and_failure_evidence(tmp_path, mode, test):
                PEER_MARKER=str(marker), TEST_MODE=mode, KUBECTL_KUBERC='true')
     result = subprocess.run(
         [sys.executable, str(ROOT/'control/validation/test_rdma.py'),
-         '--namespace', 'rdma-workloads', '--interface', 'ens800f0np0',
+         '--namespace', 'hpc-workloads', '--interface', 'ens800f0np0',
          '--child-cidr', '10.208.0.0/12', '--test', test],
         env=env, text=True, capture_output=True, timeout=8,
     )

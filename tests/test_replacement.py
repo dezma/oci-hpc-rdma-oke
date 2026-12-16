@@ -7,6 +7,7 @@ import pytest
 from app.config import Settings
 from app.provider_base import ProviderError
 from app.replacement import Replacement, OKEGateway
+from app import replacement_guard
 from app.recovery import Recovery
 from app.jobs import validate_request
 
@@ -35,12 +36,32 @@ def service(tmp_path,monkeypatch):
         def _json(self,args):
             if args[:2]==['get','node']:return deepcopy(next(n for n in self.nodes if n['metadata']['name']==args[2]))
             return {'items':[]}
-        def kubectl(self,args,**kwargs):return subprocess.CompletedProcess(args,1 if self.deny else 0,'','OKE_RDMA_RECOVERY_GUARD' if self.deny else '')
+        def __init__(self):
+            self.calls=[];self.legacy=True
+        def kubectl(self,args,**kwargs):
+            self.calls.append((args,kwargs))
+            code=0;out='';err=''
+            if args==['get','--raw','/api/v1']:
+                names=['pods','pods/binding']+(['bindings'] if self.legacy else [])
+                out=json.dumps({'kind':'APIResourceList','groupVersion':'v1','resources':[{'name':n,'verbs':['create']} for n in names]})
+            elif args[:2]==['create','--raw']:
+                if self.deny:
+                    policy=self.policy['metadata']['name'];msg=self.policy['spec']['validations'][0]['message']
+                    code=1;err=f"Error from server (Forbidden): ValidatingAdmissionPolicy '{policy}' with binding '{policy}' denied request: {msg}"
+            elif args==['create','-f','-']:
+                doc=json.loads(kwargs['stdin'])
+                if doc['kind']=='ValidatingAdmissionPolicy':self.policy=doc
+            elif args[:2]==['patch','node']:
+                self.nodes[0]['spec']['unschedulable']=json.loads(args[-1])[-1]['value']
+            return subprocess.CompletedProcess(args,code,out,err)
         def report_progress(self,*_):pass
         def check_hosts(self,names):return {'status':'passed' if self.host_pass else 'blocked','hosts':[]}
         def inventory(self):return {'driver_ready':True,'nodes':[{'name':n['metadata']['name'],'mode':'dranet','ready':True,'cordoned':False,'devices':[{'valid':True,'allocated':False}]} for n in self.nodes]}
         def rdma_validation(self,*args):self.validations+=1;return {'status':'passed'}
     p=Provider();g=FakeGateway();s=Replacement(p,g)
+    clock=[0.]
+    monkeypatch.setattr(replacement_guard,'monotonic',lambda:clock[0])
+    monkeypatch.setattr(replacement_guard,'sleep',lambda seconds:clock.__setitem__(0,clock[0]+seconds))
     monkeypatch.setattr(Recovery,'authorize',lambda _:None)
     monkeypatch.setattr(Recovery,'idle',lambda *_:None)
     return s,p,g,stack
@@ -50,7 +71,7 @@ def launch(s):
 
 def replace_topology(p,g):
     g.pool_data['nodes'][0]['id']='new'
-    n=deepcopy(p.nodes[0]);n['metadata'].update(name='new-node',uid='uid-new');n['instance']='new'
+    n=deepcopy(p.nodes[0]);n['metadata'].update(name='new-node',uid='uid-new');n['instance']='new';n['spec']={}
     peer=deepcopy(n);peer['metadata'].update(name='peer-node',uid='uid-peer');peer['instance']='peer'
     p.nodes=[n,peer]
 
@@ -68,11 +89,92 @@ def test_unknown_submission_retains_lock_and_cannot_close(service):
     s.resume(op['id']);assert len(g.calls)==1
     with pytest.raises(ProviderError,match='unknown'):s.close(op['id'])
 
+def test_empty_work_request_after_call_is_unknown_not_unsent(service):
+    s,p,g,_=service;g.replace=lambda *args:g.calls.append(args) or ''
+    with pytest.raises(ProviderError,match='without a work request ID'):launch(s)
+    op=s.operation()
+    assert op['phase']=='REVIEW_REQUIRED' and op['submission']=='UNKNOWN'
+    s.resume(op['id'])
+    assert len(g.calls)==1
+    with pytest.raises(ProviderError,match='unknown'):s.close(op['id'])
+
+@pytest.mark.parametrize('changed',['uncordoned','rebooted'])
+def test_worker_must_remain_cordoned_and_on_the_same_boot_before_submission(service,monkeypatch,changed):
+    s,p,g,_=service;prove=replacement_guard.prove
+    def change_after_proof(*args):
+        prove(*args)
+        if changed=='uncordoned':p.nodes[0]['spec']['unschedulable']=False
+        else:p.nodes[0]['status']['nodeInfo']['bootID']='other-boot'
+    monkeypatch.setattr(replacement_guard,'prove',change_after_proof)
+    with pytest.raises(ProviderError,match='uncordoned or rebooted'):launch(s)
+    assert not g.calls and s.operation()['submission']=='NOT_SENT'
+
 def test_denial_must_be_proven_before_submission(service):
     s,p,g,_=service;p.deny=False;preview=s.preview('n1')
     with pytest.raises(ProviderError,match='Admission denial'):s.start(preview['id'])
-    assert not g.calls and s.operation()['submission']=='NOT_SENT'
+    op=s.operation()
+    assert not g.calls and op['submission']=='NOT_SENT' and not op['work_request_id']
+    assert op['guard_checks']['checks']['Pod']['status']=='admitted'
+    assert 1 < op['guard_checks']['attempts'] <= 16
+    with pytest.raises(ProviderError,match='No deletion'):s.resume(op['id'])
     assert s.close(preview['id'])['replacement']['phase']=='CLOSED'
+    assert p.nodes[0]['spec']['unschedulable'] and s.operation()['guard_removed']
+    assert [args[2] for args,_ in p.calls if args[0]=='delete']==[op['guard'],op['guard']]
+
+@pytest.mark.parametrize('legacy',[False,True])
+def test_guard_checks_the_served_routes_without_persisting_any_probe(service,legacy):
+    s,p,g,_=service;p.legacy=legacy;op=launch(s)
+    posts={args[2]:json.loads(kw['stdin']) for args,kw in p.calls if args[:2]==['create','--raw']}
+    name='rdma-probe-'+op['id'][:16]
+    core='/api/v1/namespaces/oke-rdma-diagnostics/'
+    dra='/apis/resource.k8s.io/v1/namespaces/oke-rdma-diagnostics/'
+    expected={core+'pods',core+'pods/'+name+'/binding',dra+'resourceclaims',dra+'resourceclaimtemplates'}
+    if legacy:expected.add(core+'bindings')
+    assert set(posts)=={path+'?dryRun=All' for path in expected}
+    binding=posts[core+'pods/'+name+'/binding?dryRun=All']
+    assert binding['metadata']['name']==name and binding['target']['name']=='n1'
+    assert posts[core+'pods?dryRun=All']['spec']['nodeName']=='n1'
+    assert posts[dra+'resourceclaims?dryRun=All']['spec']==posts[dra+'resourceclaimtemplates?dryRun=All']['spec']['spec']
+    assert {json.loads(k['stdin'])['kind'] for a,k in p.calls if a==['create','-f','-']}=={'ValidatingAdmissionPolicy','ValidatingAdmissionPolicyBinding'}
+    assert all(r['status']=='verified' for r in op['guard_checks']['checks'].values()) and len(g.calls)==1
+
+@pytest.mark.parametrize('reply,detail',[
+    ('Error from server (Forbidden): missing permission for pods/binding','missing permission'),
+    ('Error from server (NotFound): pod not found','pod not found'),
+    ("ValidatingAdmissionPolicy 'other' with binding 'other' denied request: {message}", 'other'),
+    ("Warning: ValidatingAdmissionPolicy '{guard}' with binding '{guard}' denied request: {message}\nError from server: service unavailable", 'service unavailable')])
+def test_wrong_denial_reports_binding_without_submitting(service,reply,detail):
+    s,p,g,_=service;k=p.kubectl
+    def kubectl(args,**kw):
+        if args[:2]==['create','--raw'] and '/binding?' in args[2]:
+            guard=p.policy['metadata']['name']
+            return subprocess.CompletedProcess(args,1,'',reply.format(guard=guard,message=p.policy['spec']['validations'][0]['message']))
+        return k(args,**kw)
+    p.kubectl=kubectl
+    ident=s.preview('n1')['id']
+    with pytest.raises(ProviderError,match='Pod binding'):s.start(ident)
+    op=s.operation()
+    assert op['phase']=='REVIEW_REQUIRED' and op['submission']=='NOT_SENT' and not g.calls
+    assert detail in op['guard_checks']['checks']['Pod binding']['detail']
+
+def test_delayed_guard_retries_only_dry_runs_and_submits_exactly_once(service):
+    s,p,g,_=service;k=p.kubectl;template_attempts=[]
+    def kubectl(args,**kw):
+        if args[:2]==['create','--raw'] and 'resourceclaimtemplates?' in args[2]:
+            template_attempts.append(1)
+            if len(template_attempts)==1:
+                assert not g.calls
+                return subprocess.CompletedProcess(args,0,'{}','')
+        return k(args,**kw)
+    p.kubectl=kubectl;op=launch(s)
+    assert op['guard_checks']['attempts']==2 and len(g.calls)==1
+    assert sum(1 for a,_ in p.calls if a[0]=='patch')==1 and sum(1 for a,_ in p.calls if a==['create','-f','-'])==2
+
+def test_unknown_core_discovery_blocks_before_submission(service):
+    s,p,g,_=service;k=p.kubectl
+    p.kubectl=lambda args,**kw: subprocess.CompletedProcess(args,0,'{}','') if args[:2]==['get','--raw'] else k(args,**kw)
+    with pytest.raises(ProviderError,match='API discovery'):launch(s)
+    assert not g.calls and s.operation()['submission']=='NOT_SENT'
 
 def test_changed_worker_or_image_invalidates_preview(service):
     s,p,g,_=service;preview=s.preview('n1');p.nodes[0]['metadata']['uid']='changed'

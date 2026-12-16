@@ -2,7 +2,7 @@ from __future__ import annotations
 from .config import Settings
 from .provider import get_provider
 
-MUTATING = {'monitoring_sweep','monitoring_baseline','replacement_preview','replacement_run','replacement_resume','replacement_close','recovery_restart_assess', 'recovery_assess', 'recovery_run', 'recovery_finish', 'check_hosts', 'install_dranet', 'rdma_validation', 'cleanup_validation', 'node_diagnostic', 'reset_rdma', 'capacity_plan', 'capacity_apply', 'capacity_discard', 'capacity_resume', 'capacity_close'}
+MUTATING = {'benchmark_run','monitoring_sweep','monitoring_baseline','replacement_preview','replacement_run','replacement_resume','replacement_close','recovery_restart_assess', 'recovery_assess', 'recovery_run', 'recovery_finish', 'check_hosts', 'install_dranet', 'rdma_validation', 'cleanup_validation', 'node_diagnostic', 'reset_rdma', 'capacity_plan', 'capacity_apply', 'capacity_discard', 'capacity_resume', 'capacity_close'}
 
 
 def validate_request(settings: Settings, action: str, confirmation: str):
@@ -20,6 +20,9 @@ def execute(settings, action, payload=None, job_id=''):
     from .recovery import Recovery, guard
     guard(action)
     provider.capacity_service().guard(action)
+    if action=='benchmark_run':
+        from .benchmarks import execute as run_benchmark
+        return run_benchmark(provider, payload['benchmark_id'], job_id)
     if action.startswith('monitoring_'):
         from .monitoring import Monitoring
         monitor = Monitoring(provider)

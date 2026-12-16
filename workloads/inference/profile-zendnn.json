@@ -1,0 +1,15 @@
+{
+  "llama_tag": "v1.0.0",
+  "llama_commit": "b1b770d90d94cad9e9ea5b993bdbc383a522fb28",
+  "source_sha256": "ae8556670b17c25931cd39eb7c95617650eaf6091bbcff206750583ddde1acb4",
+  "model": "Qwen/Qwen2.5-7B-Instruct-GGUF",
+  "model_revision": "bb5d59e06d9551d752d08b292a50eb208b07ab1f",
+  "quantization": "Q8_0",
+  "layers": 28,
+  "mkl_version": "2025.3.0",
+  "shards": {
+    "qwen2.5-7b-instruct-q8_0-00001-of-00003.gguf": "26e30cb4559f0d9e9e11f34d351292af6f42199ce3fa742b5e7c5af4bc35b0f0",
+    "qwen2.5-7b-instruct-q8_0-00002-of-00003.gguf": "e93856ce0cb05d5abd698eb439c0fea3acd412d9040f5ab7d2d4d088add5287d",
+    "qwen2.5-7b-instruct-q8_0-00003-of-00003.gguf": "8f29c0e4173d4d92d35c52a7c5807c34a3edfe6bb078ea785d145b7d88c16e44"
+  }
+}

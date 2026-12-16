@@ -1,0 +1,63 @@
+name: Build native vendor comparison images
+on:
+  workflow_dispatch:
+    inputs:
+      ampere_image:
+        description: Optional approved Ampere llama.cpp image digest (used directly on Arm)
+        required: false
+        type: string
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {engine: baseline, runner: ubuntu-24.04, key: baseline-amd64}
+          - {engine: baseline, runner: ubuntu-24.04-arm, key: baseline-arm64}
+          - {engine: zendnn, runner: ubuntu-24.04, key: zendnn}
+    runs-on: ${{ matrix.runner }}
+    permissions: {contents: read, packages: write}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and publish the benchmark executable
+        env:
+          ENGINE: ${{ matrix.engine }}
+          KEY: ${{ matrix.key }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p refs
+          repo="ghcr.io/${GITHUB_REPOSITORY,,}-vendor"
+          ref="$repo:$KEY-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          docker build -f workloads/vendor/Dockerfile --build-arg ENGINE="$ENGINE" -t "$ref" .
+          docker run --rm "$ref" /opt/oke/bin/llama-bench --help >/dev/null
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$ref"
+          docker inspect -f '{{index .RepoDigests 0}}' "$ref" > "refs/$KEY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vendor-${{ matrix.key }}
+          path: refs/
+  catalog:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with: {pattern: 'vendor-*', merge-multiple: true, path: refs}
+      - name: Verify public image references and export the catalog
+        env:
+          AMPERE: ${{ inputs.ampere_image }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$AMPERE" ]]; then printf '%s\n' "$AMPERE" > refs/ampere; fi
+          for file in refs/*; do
+            ref=$(cat "$file")
+            [[ "$ref" =~ ^[a-z0-9][a-z0-9.:-]*/[a-z0-9._/-]+@sha256:[a-f0-9]{64}$ ]]
+            docker manifest inspect "$ref" >/dev/null
+          done
+          jq -n --arg b "$(cat refs/baseline-amd64)" --arg a "$(cat refs/baseline-arm64)" --arg z "$(cat refs/zendnn)" --arg v "$AMPERE" \
+            '{"baseline-amd64":$b,"baseline-arm64":$a,zendnn:$z} + (if $v == "" then {} else {ampere:$v} end)' > vendor-images.json
+      - uses: actions/upload-artifact@v4
+        with: {name: vendor-comparison-catalog, path: vendor-images.json}

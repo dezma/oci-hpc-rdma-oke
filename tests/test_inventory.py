@@ -9,7 +9,7 @@ from test_control import node
 def inventory_provider(monkeypatch, *, allocated=True, parent='10.224.0.105/12'):
     p=LiveProvider(Settings());monkeypatch.setattr(p,'_rdma_nodes',lambda:[node()]);monkeypatch.setattr(p,'_host_issues',lambda n:[])
     a={'dra.net/ifName':{'string':'ens800f0np0'},'dra.net/rdma':{'bool':True},'dra.net/rdmaDevice':{'string':'mlx5_2'},'dra.net/mtu':{'int':4220},'dra.net/state':{'string':'up'},'dra.net/ipv4':{'string':parent},'oke.dra.net/rdmaChildIpv4Cidr':{'string':'10.208.0.0/12'}}
-    claims=[{'metadata':{'name':'retained','namespace':'rdma-workloads'},'status':{'allocation':{'devices':{'results':[{'driver':'dra.net','pool':'n1','device':'pf'}]}}}}] if allocated else []
+    claims=[{'metadata':{'name':'retained','namespace':'hpc-workloads'},'status':{'allocation':{'devices':{'results':[{'driver':'dra.net','pool':'n1','device':'pf'}]}}}}] if allocated else []
     args=['--cloud-provider-hint=OKE','--profile-provider=cloud','--move-ib-interfaces=false','--cloud-provider-options=oke.rdma-child-ipv4-cidr=10.208.0.0/12', '--filter='+dranet.values(Settings())['args']['filter'], '--kubelet-root-dir=/var/lib/kubelet']
     def read(argv,**kwargs):
         if 'resourceslices' in argv:return {'items':[{'spec':{'nodeName':'n1','pool':{'name':'n1'},'devices':[{'name':'pf','attributes':a}]}}]}

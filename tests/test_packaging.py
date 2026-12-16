@@ -45,14 +45,17 @@ def _packager():
 def test_source_archive_excludes_local_state_and_generated_inputs(tmp_path):
     import zipfile
     packager = _packager()
-    safe = ['README.md', 'docs/oci-hpc-arc.png', 'VERSION', 'control/app/main.py', 'control/vendor/lock.json',
+    safe = ['README.md', 'docs/UI.md', 'docs/OPERATOR-VM.md', 'docs/oci-hpc-arc.png', 'VERSION',
+            'control/app/main.py', 'control/web/index.html', 'control/web/pools.html', 'control/vendor/lock.json',
             'terraform/main.tf', 'terraform/.terraform.lock.hcl', '.github/workflows/ci.yml']
     private = ['pytest-of-root/pytest-1/control.db', '.test-state/rdma.json', '.demo/control.db',
                'terraform/terraform.tfvars', 'terraform/prod.auto.tfvars', 'terraform/override.tf',
                'terraform/private_override.tf', 'terraform/terraform.tfstate', '.env',
                'control/vendor/helm', 'control/vendor/dranet-v1.5.0.tgz',
-               'terraform/operator/payload/oke-rdma-control.tar.gz',
-               'control/app/__pycache__/main.pyc', 'admin.token', 'node_modules/index.js']
+               'terraform/operator/payload/oke-hpc-control.tar.gz',
+               'control/app/__pycache__/main.pyc', 'admin.token', 'node_modules/index.js',
+               'docs/BENCHMARK-RESULTS.md', 'README-results.md', 'docs/run-chart.png',
+               'control/web/report.html', 'docs/export.csv', 'benchmark-results/rows.json']
     for name in safe + private:
         p = tmp_path/name
         p.parent.mkdir(parents=True, exist_ok=True)
@@ -67,14 +70,14 @@ def test_source_archive_excludes_local_state_and_generated_inputs(tmp_path):
 def test_orm_archive_excludes_terraform_overrides_and_state(tmp_path):
     packager = _packager()
     for name in ['main.tf', 'schema.yaml', '.terraform.lock.hcl', 'operator/cloud-init.sh.tftpl',
-                 'operator/payload/oke-rdma-control.tar.gz', 'terraform.tfstate', 'override.tf',
+                 'operator/payload/oke-hpc-control.tar.gz', 'terraform.tfstate', 'override.tf',
                  'secrets_override.tf', 'terraform.tfvars', '.terraform/providers/plugin']:
         p = tmp_path/name
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text('synthetic fixture')
     selected = {p.relative_to(tmp_path).as_posix() for p in packager.members(tmp_path, packager.ORM_PATTERNS)}
     assert selected == {'main.tf', 'schema.yaml', '.terraform.lock.hcl', 'operator/cloud-init.sh.tftpl',
-                        'operator/payload/oke-rdma-control.tar.gz'}
+                        'operator/payload/oke-hpc-control.tar.gz'}
 
 
 def test_source_packager_rejects_symlinks(tmp_path):
@@ -86,7 +89,7 @@ def test_source_packager_rejects_symlinks(tmp_path):
 
 
 def test_schema_variables_and_groups_match_terraform():
-    declared = set(re.findall(r'variable "([^"]+)"', (ROOT/'terraform/variables.tf').read_text()))
+    declared = set(re.findall(r'variable "([^"]+)"', '\n'.join(p.read_text() for p in (ROOT/'terraform').glob('*.tf'))))
     schema = yaml.safe_load((ROOT/'terraform/schema.yaml').read_text())
     assert set(schema['variables']) <= declared
     grouped = {key for group in schema['variableGroups'] for key in group['variables']}
@@ -109,7 +112,10 @@ def test_release_versions_align():
     assert json.loads((ROOT/'package-lock.json').read_text())['version'] == version
     schema = yaml.safe_load((ROOT/'terraform/schema.yaml').read_text())
     assert schema['version'] == schema['packageVersion'] == version
-    assert 'v'+version in (ROOT/'control/web/index.html').read_text()
+    app_version = json.loads((ROOT/'provisioning/operator-update.json').read_text())['control_center_version']
+    assert 'v'+app_version in (ROOT/'control/web/index.html').read_text()
+    assert 'version="'+app_version+'"' in (ROOT/'control/app/main.py').read_text()
+    assert 'Control Center v'+app_version+' installed' in (ROOT/'provisioning/update-operator.sh').read_text()
 
 
 def test_orm_rejects_oversized_configuration(tmp_path):
@@ -141,7 +147,7 @@ def test_payload_rejects_embedded_helm(tmp_path):
     import tarfile
     import pytest
     packager = _packager()
-    payload = tmp_path/'terraform/operator/payload/oke-rdma-control.tar.gz'
+    payload = tmp_path/'terraform/operator/payload/oke-hpc-control.tar.gz'
     payload.parent.mkdir(parents=True)
     with tarfile.open(payload, 'w:gz') as archive:
         item = tarfile.TarInfo('vendor/helm')
@@ -177,7 +183,8 @@ def test_capacity_terraform_ownership_and_safe_lifecycle():
     pool=hcl2.loads((ROOT/'terraform/oke.tf').read_text(),serialization_options=SerializationOptions(strip_string_quotes=True))['resource']
     config=next(item['oci_containerengine_node_pool']['rdma'] for item in pool if 'oci_containerengine_node_pool' in item)
     assert config['node_config_details'][0]['size']=='${var.node_count}'
-    assert 'lifecycle' not in config
+    # Standard pool preconditions must never hide a count change or force a replacement.
+    assert 'ignore_changes' not in config['lifecycle'][0] and 'replace_triggered_by' not in config['lifecycle'][0]
     assert config['node_pool_cycling_details'][0]['is_node_cycling_enabled'] is False
     eviction=config['node_eviction_node_pool_settings'][0]
     assert eviction['is_force_delete_after_grace_duration'] is False and eviction['eviction_grace_duration']=='PT60M'
@@ -189,7 +196,7 @@ def test_capacity_terraform_ownership_and_safe_lifecycle():
         variable=f'create_capacity_{scope}_policy'
         assert schema['variables'][variable]['default'] is True
         assert schema['variables'][variable]['type']=='boolean'
-        assert re.search(r'count\s*= var.capacity_stack_ocid != "" && var.'+variable+r' \? 1 : 0',iam)
+        assert re.search(r'count\s*= local\.rdma_enabled && var\.capacity_stack_ocid != "" && var\.'+variable+r' \? 1 : 0',iam)
         definitions=hcl2.loads((ROOT/'terraform/variables.tf').read_text(),serialization_options=SerializationOptions(strip_string_quotes=True))['variable']
         assert next(x[variable] for x in definitions if variable in x)['default'] is True
     assert 'target.nodepool.id' in iam and "target.job.operation = 'PLAN'" in iam and "target.job.operation = 'APPLY'" in iam
@@ -244,7 +251,7 @@ def test_all_iam_resources_are_optional_and_existing_addresses_are_mapped():
 
 def test_worker_count_resource_manager_contract():
     field=yaml.safe_load((ROOT/'terraform/schema.yaml').read_text())['variables']['node_count']
-    assert (field['default'],field['minimum'],field['maximum'],field['multipleOf'])==(2,0,64,1)
+    assert (field['default'],field['minimum'],field['maximum'],field['multipleOf'])==(1,0,64,1)
     text=(ROOT/'terraform/variables.tf').read_text().split('variable "node_count" {')[1].split('\nvariable ',1)[0]
     assert 'default     = 2' in text
     assert 'var.node_count >= 0' in text and 'floor(var.node_count) == var.node_count' in text
@@ -255,3 +262,8 @@ def test_orm_operator_image_requires_explicit_named_selection():
     assert field['type']=='oci:core:image:id'
     assert field['required'] is True
     assert field['title']=='Approved operator image override'
+    assert 'default' not in field
+    assert field['dependsOn'] == {
+        'compartmentId': '${compartment_ocid}', 'shape': '${operator_shape}',
+        'operatingSystem': 'Oracle Linux', 'operatingSystemVersion': '9',
+    }

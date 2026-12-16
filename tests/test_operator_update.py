@@ -21,8 +21,10 @@ def test_installer_checks_source_and_installed_files(tmp_path):
     shutil.copy2(manifest,tmp_path/'provisioning/operator-update.json')
     installed=tmp_path/'installed';installed.mkdir()
     for name in json.loads(manifest.read_text())['replacement']:
-        for dest in [source/name,installed/name]:
-            dest.parent.mkdir(exist_ok=True);shutil.copy2(ROOT/'control'/name,dest)
+        base=ROOT/'workloads' if name.startswith(('science/','inference/')) else ROOT/'control'
+        replacement=(tmp_path/'workloads' if name.startswith(('science/','inference/')) else source)/name
+        for dest in [replacement,installed/name]:
+            dest.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(base/name,dest)
     def run():return subprocess.run([sys.executable,'-',str(installed),str(source)],input=block('CHECK'),text=True,capture_output=True)
     assert run().returncode==0
     (installed/'app/capacity.py').write_text('unexpected code')
@@ -34,7 +36,7 @@ def test_installer_checks_source_and_installed_files(tmp_path):
 def test_installer_keeps_pending_and_active_job_guards(tmp_path):
     state=tmp_path/'state';state.mkdir()
     conn=sqlite3.connect(state/'control.db');conn.execute('CREATE TABLE jobs(id TEXT,state TEXT)');conn.commit()
-    code=block('IDLE').replace('/var/lib/oke-rdma-control',str(state))
+    code=block('IDLE').replace('/var/lib/oke-hpc-control',str(state))
     def run():return subprocess.run([sys.executable,'-'],input=code,text=True,capture_output=True)
     assert run().returncode==0
     journal=state/'capacity-operation.json';journal.write_text(json.dumps({'phase':'APPLY_RUNNING'}))

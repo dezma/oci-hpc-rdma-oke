@@ -239,6 +239,8 @@ class Capacity:
             raise ProviderError('A capacity operation needs review or reconciliation. Apply, discard, or resume it before another cluster change.')
 
     def verify_stack(self, sid):
+        if not self.s.node_pool_id:
+            raise ProviderError('Edit the worker counts in the owning Resource Manager stack; this deployment has no primary RDMA pool.')
         if not re.fullmatch(STACK_PATTERN, sid): raise ActionError('Enter a Resource Manager stack OCID, starting with ocid1.ormstack.', field='stack_id', code='invalid_stack_ocid')
         stack, etag = self.gateway.stack(sid)
         if stack.get('id') != sid or stack.get('compartment_id') != self.s.compartment_id or stack.get('lifecycle_state') != 'ACTIVE':
@@ -267,6 +269,7 @@ class Capacity:
     def connect(self, sid):
         from .db import idle_guard
         if self.s.mode == 'demo': raise ProviderError('Capacity changes are disabled in demo mode.')
+        if not self.s.node_pool_id: raise ProviderError('This deployment has no managed RDMA pool. Scale the standard pool in its Resource Manager stack.')
         self.guard('capacity_connect')
         self.verify_stack(sid)
         with idle_guard():
@@ -288,8 +291,17 @@ class Capacity:
 
     def members(self, pool):
         ids = {n['id'] for n in pool.get('nodes', []) if n.get('lifecycle_state') not in {'DELETED','DELETING'}}
-        ips = {n.get('private_ip') for n in pool.get('nodes', []) if n['id'] in ids}
-        return [n for n in self.p._rdma_nodes() if self.p._node_instance_id(n) in ids or self.p._node_internal_ip(n) in ips or n['metadata']['name'] in ips]
+        ips = {n['private_ip'] for n in pool.get('nodes', []) if n['id'] in ids and n.get('private_ip')}
+        members = []
+        for node in self.p._rdma_nodes():
+            instance = self.p._node_instance_id(node)
+            if instance:
+                match = instance in ids
+            else:
+                match = self.p._node_internal_ip(node) in ips or node['metadata']['name'] in ips
+            if match:
+                members.append(node)
+        return members
 
     def snapshot(self, pool):
         from .provider import ready
@@ -442,6 +454,10 @@ class Capacity:
 
     def status(self):
         if self.s.mode == 'demo': return {'configured': False, 'stack_id': '', 'minimum': 0, 'maximum': 64, 'operation': None, 'message': 'Capacity operations require a live environment.'}
+        if not self.s.node_pool_id:
+            return {'configured': False, 'stack_id': self.s.owning_stack_ocid or self.stack_id(),
+                    'minimum': 0, 'maximum': 64, 'operation': self.operation(),
+                    'message': 'Set each workload pool count in its owning Resource Manager stack.'}
         sid = self.stack_id()
         data = {'configured':bool(sid), 'stack_id':sid, 'minimum':0, 'maximum':64, 'operation':self.operation()}
         if not sid: return data
@@ -502,6 +518,7 @@ class Capacity:
 
     def plan(self, target):
         if self.s.mode == 'demo': raise ProviderError('Capacity changes are disabled in demo mode.')
+        if not self.s.node_pool_id: raise ProviderError('This deployment has no managed RDMA pool. Scale the standard pool in its Resource Manager stack.')
         if self.pending(): raise ProviderError('Finish or discard the existing capacity operation first.')
         sid = self.stack_id()
         stack, etag = self.verify_stack(sid)

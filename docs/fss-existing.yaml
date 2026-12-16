@@ -1,0 +1,33 @@
+# Set the volumeHandle to an existing OCI File Storage export. Adjust both
+# namespace fields together if the operator uses a different workload namespace.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: oke-hpc-fss
+spec:
+  capacity:
+    storage: 50Gi
+  accessModes: [ReadWriteMany]
+  volumeMode: Filesystem
+  storageClassName: ""
+  persistentVolumeReclaimPolicy: Retain
+  claimRef:
+    namespace: hpc-workloads
+    name: hpc-fss
+  csi:
+    driver: fss.csi.oraclecloud.com
+    volumeHandle: "REPLACE_WITH_FILESYSTEM_OCID:REPLACE_WITH_MOUNT_TARGET_IP:/REPLACE_WITH_EXPORT"
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: hpc-fss
+  namespace: hpc-workloads
+spec:
+  accessModes: [ReadWriteMany]
+  volumeMode: Filesystem
+  storageClassName: ""
+  volumeName: oke-hpc-fss
+  resources:
+    requests:
+      storage: 50Gi

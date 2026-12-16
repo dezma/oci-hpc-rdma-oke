@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-python3 -m compileall -q "$ROOT/control/app" "$ROOT/control/validation"
+python3 -m compileall -q "$ROOT/control/app" "$ROOT/control/validation" "$ROOT/workloads/science"
 PYTHONPATH="$ROOT/control" python3 -m pytest -q "$ROOT/tests"
 python3 - <<PY
 import pathlib, yaml
@@ -9,10 +9,7 @@ for p in pathlib.Path('$ROOT/terraform').glob('*.yaml'):
     list(yaml.safe_load_all(p.read_text()))
 print('YAML parse: ok')
 PY
-node --check "$ROOT/control/web/app.js" >/dev/null 2>&1 || {
-  echo 'Node.js unavailable or JavaScript syntax check failed.' >&2
-  exit 1
-}
+for script in "$ROOT"/control/web/*.js; do node --check "$script"; done
 for f in "$ROOT"/provisioning/*.sh; do
   bash -n "$f"
 done

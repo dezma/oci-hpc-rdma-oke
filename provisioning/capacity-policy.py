@@ -8,7 +8,8 @@ import re
 p=argparse.ArgumentParser(description=__doc__)
 for key,kind in [('stack-id','ormstack'),('node-pool-id','nodepool'),('dynamic-group-id','dynamicgroup'),('compartment-id','compartment'),('tenancy-id','tenancy')]:
     p.add_argument('--'+key,required=True)
-p.add_argument('--name-prefix',default='oke-rdma')
+p.add_argument('--name-prefix',default='oke-hpc')
+p.add_argument('--stack-created-fss', action='store_true', help='Include File Storage read access for refreshing a stack-owned file system.')
 p.add_argument('--output-dir',default='capacity-policy')
 a=p.parse_args()
 for key,kind in [('stack_id','ormstack'),('node_pool_id','nodepool'),('dynamic_group_id','dynamicgroup'),('compartment_id','compartment'),('tenancy_id','tenancy')]:
@@ -27,6 +28,8 @@ statements=[
  prefix+'read cluster-work-requests'+where,
  prefix+'manage instance-family'+where,
 ]+[prefix+verb+' '+resource+where for verb,resource in [('read','virtual-network-family'),('use','subnets'),('use','vnics'),('use','private-ips'),('use','network-security-groups'),('read','compute-clusters'),('read','buckets'),('read','bastion-family'),('read','policies')]]
+if a.stack_created_fss:
+    statements.append(prefix+'read file-family'+where)
 tenancy=[prefix+verb+' '+resource+' in tenancy' for verb,resource in [('read','dynamic-groups'),('read','policies'),('inspect','compartments'),('inspect','availability-domains'),('read','objectstorage-namespaces')]]
 out=Path(a.output_dir);out.mkdir(parents=True,exist_ok=True)
 for filename,compartment,name,rules in [('compartment.json',a.compartment_id,a.name_prefix+'-capacity-ui',statements),('tenancy.json',a.tenancy_id,a.name_prefix+'-capacity-ui-read',tenancy)]:

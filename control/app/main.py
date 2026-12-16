@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response
 import yaml
@@ -26,7 +26,7 @@ ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / "web"
 init_db()
 
-app = FastAPI(title="OKE RDMA Control Center", version="2.10.0", docs_url=None, redoc_url=None)
+app = FastAPI(title="OKE HPC Control Center", version="2.19.0", docs_url=None, redoc_url=None)
 
 
 @app.exception_handler(ProviderError)
@@ -81,8 +81,15 @@ def ready():
 
 
 @app.post("/api/v1/session", response_model=LoginCheck, dependencies=[Depends(require_token)])
-def session_check():
-    return LoginCheck()
+def session_check(request: Request):
+    import ipaddress
+    target = (request.scope.get('server') or (None,))[0]
+    try:
+        address = ipaddress.IPv4Address(target)
+        target = str(address) if not address.is_loopback and not address.is_unspecified else None
+    except (TypeError, ValueError):
+        target = None
+    return LoginCheck(server_time=time.time(), ui_target=target)
 
 
 @app.get("/api/v1/environment", dependencies=[Depends(require_token)])
@@ -331,13 +338,20 @@ def recent_events():
 
 
 @app.get("/api/v1/exports/{kind}", dependencies=[Depends(require_token)])
-def export_configuration(kind: str):
+def export_configuration(kind: str, shared_pvc: str = "", writable: bool = False):
     settings = load_settings()
     if kind == "workload":
         if not settings.rdma_tools_image:
             raise HTTPException(status_code=409, detail="Save an immutable tools image before exporting a workload.")
+        if shared_pvc:
+            import re
+            from .benchmarks import PVC_NAME
+            if len(shared_pvc) > 253 or not re.fullmatch(PVC_NAME, shared_pvc):
+                raise ValueError('Enter a valid PVC name in the workload namespace.')
+        elif writable:
+            raise ValueError('Choose a PVC to enable writes.')
         docs = [{"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": settings.workload_namespace}},
-                dranet.DEVICE_CLASS, *dranet.workload(settings, "rdma-example")]
+                dranet.DEVICE_CLASS, *dranet.workload(settings, "rdma-example", shared_pvc=shared_pvc, writable=writable)]
         return Response(yaml.safe_dump_all(docs, sort_keys=False), media_type="application/yaml",
                         headers={"Content-Disposition": 'attachment; filename="rdma-workload.yaml"'})
     if kind == "values":
@@ -380,3 +394,7 @@ def monitoring_config(req: MonitoringConfig):
 @app.get('/metrics', dependencies=[Depends(require_metrics_token)])
 def prometheus_metrics():
     return Response(monitoring_metrics(get_provider(load_settings())), media_type='text/plain; version=0.0.4')
+
+
+from .benchmark_api import router as benchmark_router
+app.include_router(benchmark_router)

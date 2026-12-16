@@ -1,0 +1,43 @@
+schemaVersion: 1.1.0
+version: "1.0.0"
+title: OKE HPC – add a CPU worker pool
+description: Add one standard-network bare-metal pool to an existing VCN-native OKE cluster. The stack never manages the operator or the RDMA pool.
+informationalText: Use a new stack for each pool. Start with zero workers for the plan, then select one worker for local inference or two for MPI over TCP.
+variableGroups:
+  - title: 1. Existing OKE cluster
+    variables: [region, compartment_ocid, cluster_id, availability_domain]
+  - title: 2. New pool
+    variables: [candidate, other_shape, other_cpu_arch, pool_name, workers, worker_image_id]
+  - title: 3. Existing worker and pod network
+    variables: [worker_subnet_id, worker_nsg_id, pod_subnet_id, pod_nsg_id, max_pods_per_node, worker_boot_gb]
+variables:
+  region: {type: "oci:identity:region:name", title: Region, required: true}
+  compartment_ocid: {type: "oci:identity:compartment:id", title: Project compartment, required: true}
+  cluster_id: {type: string, title: Existing OKE cluster OCID, required: true}
+  availability_domain:
+    type: "oci:identity:availabilitydomain:name"
+    title: Availability domain
+    dependsOn: {compartmentId: compartment_ocid}
+    required: true
+  candidate:
+    type: enum
+    title: CPU worker shape
+    enum: [BM.Standard.E6.Ax.192, BM.Standard.A4.Ax.48, BM.Standard4.Ax.120, Other CPU bare metal]
+    default: BM.Standard.E6.Ax.192
+    required: true
+  other_cpu_arch:
+    type: enum
+    title: Architecture for Other CPU bare metal
+    description: Only used with Other; the three presets select the architecture for you.
+    enum: [X86_64, AARCH64]
+    default: X86_64
+  other_shape: {type: string, title: Other CPU bare-metal shape, description: Fill this only for the Other option. Copy the exact shape from the catalog.}
+  pool_name: {type: string, title: New pool name, description: "Use a unique name, e.g. hpc-e6, hpc-a4 or hpc-intel4.", default: hpc-e6}
+  workers: {type: integer, title: Worker count, default: 0, minimum: 0, maximum: 64}
+  worker_image_id: {type: string, title: Pinned OKE worker image OCID, description: Choose an OKE-listed image for the cluster version and this shape. A4 needs Arm64., required: true}
+  worker_subnet_id: {type: string, title: Existing worker subnet OCID, required: true}
+  pod_subnet_id: {type: string, title: Existing pod subnet OCID, required: true}
+  worker_nsg_id: {type: string, title: Existing worker network security group OCID, required: true}
+  pod_nsg_id: {type: string, title: Existing pod network security group OCID, required: true}
+  worker_boot_gb: {type: integer, title: Worker boot volume (GiB), description: New workers expand root before joining OKE. Allow room for unpacked images and staged model shards., default: 100}
+  max_pods_per_node: {type: integer, title: Maximum pods per worker, default: 31}

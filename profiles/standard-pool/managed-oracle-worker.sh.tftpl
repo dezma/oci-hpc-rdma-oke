@@ -1,0 +1,47 @@
+#!/bin/bash
+# Oracle Linux OKE image. Cloud-init runs this before the OKE registration script.
+set -euo pipefail
+export LC_ALL=C
+
+root_device=$(readlink -f "$(findmnt -n -o SOURCE /)")
+ancestry=$(lsblk -snrpo KNAME,TYPE "$root_device")
+# OKE's stock root partition (plain or LVM) has a single backing boot disk.
+unique_device() {
+  awk -v type="$1" '$2 == type {device=$1; count++} END {if (count != 1) exit 1; print device}' <<< "$ancestry"
+}
+if ! disk=$(unique_device disk) || ! part=$(unique_device part); then
+  echo "Cannot identify the Oracle Linux boot partition for $root_device. Check lsblk before registering this worker." >&2
+  exit 1
+fi
+
+# Subtract the other partitions and sibling LVs, including /var/oled.
+# This checks all layers, including a partition grown without extending XFS.
+partition_budget=$(lsblk -brnpo KNAME,TYPE,SIZE "$disk" |
+  awk -v part="$part" '$2=="disk" {size=$3} $2=="part" && $1!=part {other+=$3} END {printf "%.0f",size-other}')
+sibling_lvs=$(lsblk -brnpo KNAME,TYPE,SIZE "$part" |
+  awk -v root="$root_device" '$2=="lvm" && $1!=root {other+=$3} END {printf "%.0f",other}')
+expected=$((partition_budget - sibling_lvs))
+(( expected > 0 ))
+# Leave 2% for boot alignment, LVM and filesystem metadata.
+minimum=$((expected - expected / 50))
+root_bytes() { df -B1 --output=size / | awk 'NR==2 {print $1}'; }
+before=$(root_bytes)
+if (( before < minimum )); then
+  echo "Growing worker root filesystem (current $before bytes, expected about $expected)."
+  /usr/libexec/oci-growfs -y
+fi
+after=$(root_bytes)
+df -hT /
+df -i /
+if (( after < minimum )); then
+  echo "Worker root filesystem has $after bytes, below $minimum after expansion. Check lsblk, pvs, vgs and lvs in the worker console." >&2
+  exit 1
+fi
+
+bootstrap=$(mktemp /run/oke-worker-init.XXXXXX)
+trap 'rm -f "$bootstrap"' EXIT
+curl --fail --silent --show-error --retry 5 --connect-timeout 5 --max-time 60 \
+  -H 'Authorization: Bearer Oracle' http://169.254.169.254/opc/v2/instance/metadata/oke_init_script |
+  base64 --decode > "$bootstrap"
+test -s "$bootstrap"
+bash "$bootstrap"

@@ -7,6 +7,7 @@ import uuid
 from .capacity import atomic, digest, stack_fingerprint
 from .provider_base import ProviderError
 from .recovery import Recovery, documents
+from . import replacement_guard
 
 TERMINAL = {'COMPLETE', 'CLOSED'}
 
@@ -70,7 +71,7 @@ class Replacement:
     def selected(self,name,pool):
         node=self.p._json(['get','node',name])
         labels=node['metadata'].get('labels',{})
-        if labels.get('oci-rdma')!='true' or labels.get('oke-rdma-mode')!='dranet':raise ProviderError('Select a managed Dranet worker.')
+        if labels.get('oke-hpc-role')=='operations' or labels.get('oci-rdma')!='true' or labels.get('oke-rdma-mode')!='dranet':raise ProviderError('Select a managed Dranet worker.')
         instance=self.p._node_instance_id(node)
         matches=[n for n in pool.get('nodes',[]) if n.get('id')==instance and n.get('lifecycle_state')=='ACTIVE']
         if not instance or len(matches)!=1:raise ProviderError('Cannot prove this Kubernetes node belongs to the managed pool by OCI instance ID. No IP-only replacement is allowed.')
@@ -105,15 +106,6 @@ class Replacement:
         op=json.loads(path.read_text())
         if time.time()-op['created_at']>300 or not op['eligible']:raise ProviderError('Replacement preview expired or blocked. Preview again.')
         return op
-    def prove_guard(self,op):
-        marker='OKE_RDMA_RECOVERY_GUARD'
-        probes=[{'apiVersion':'v1','kind':'Pod','metadata':{'name':'replacement-probe','namespace':'oke-rdma-diagnostics'},'spec':{'nodeName':op['node_name'],'containers':[{'name':'probe','image':self.p.s.rdma_tools_image}]}},
-          {'apiVersion':'resource.k8s.io/v1','kind':'ResourceClaim','metadata':{'name':'replacement-probe','namespace':'oke-rdma-diagnostics'},'spec':{'devices':{'requests':[{'name':'rdma','exactly':{'deviceClassName':'dra.net'}}]}}},
-          {'apiVersion':'v1','kind':'Binding','metadata':{'name':'replacement-probe','namespace':'oke-rdma-diagnostics'},'target':{'apiVersion':'v1','kind':'Node','name':op['node_name']}}]
-        for doc in probes:
-            # Binding admission can be tested through the core bindings endpoint.
-            res=self.p.kubectl(['create','--dry-run=server','-f','-'],stdin=json.dumps(doc),check=False,timeout=15)
-            if not res.returncode or marker not in res.stderr:raise ProviderError('Admission denial not proven; no replacement submitted. Close this preparation and preview again.')
     def cleanup_guard(self,op):
         # Only recorded names; no label-wide deletion. Missing objects are safe after interrupted cleanup.
         for kind in ['validatingadmissionpolicybinding','validatingadmissionpolicy']:
@@ -135,23 +127,32 @@ class Replacement:
                 {'op':'test','path':'/metadata/uid','value':op['node_uid']},
                 {'op':'test','path':'/metadata/resourceVersion','value':node['metadata']['resourceVersion']},
                 {'op':'add','path':'/spec/unschedulable','value':True}])])
-            for doc in documents(op['guard'],op['node_name']):self.p.kubectl(['create','-f','-'],stdin=json.dumps(doc))
-            self.prove_guard(op);Recovery(self.p).idle(op['node_name'])
+            for doc in documents(op['guard'],op['node_name'],denial_message=replacement_guard.denial_message(op['guard'])):
+                self.p.kubectl(['create','-f','-'],stdin=json.dumps(doc))
+            replacement_guard.prove(self.p,op,self.save)
+            Recovery(self.p).idle(op['node_name'])
             pool,etag,current=self.snapshot()
             current_node,current_id=self.selected(op['node_name'],pool)
             if current!=op['fingerprint'] or current_id!=instance or current_node['metadata']['uid']!=op['node_uid'] or sorted(n['id'] for n in pool['nodes'])!=op['before_ids']:
                 raise ProviderError('Identity or configuration changed during protection. No request submitted.')
+            if not current_node.get('spec',{}).get('unschedulable') or current_node.get('status',{}).get('nodeInfo',{}).get('bootID')!=op['boot_id']:
+                raise ProviderError('The worker was uncordoned or rebooted during preparation.')
             op['submission']='UNKNOWN';op['request_id']='rdma-replacement-'+op['id'];self.save(op,'SUBMITTING')
             try:
                 wid=self.gateway.replace(op['pool_id'],instance,etag,op['request_id'])
             except Exception as e:
                 if getattr(e,'status',None) in {400,401,403,404,409,412,422,429}:op['submission']='REJECTED'
                 raise
+            if not wid:
+                raise ProviderError('OCI returned without a work request ID. The submission outcome is unknown.')
             op['submission']='ACCEPTED';op['work_request_id']=wid;self.save(op,'WAITING_FOR_OCI')
             return self.result(op,'Replacement requested. Resume to observe progress; deletion is never replayed.')
         except Exception as e:
             op['error']=str(e)[:2000];self.save(op,'REVIEW_REQUIRED')
-            raise ProviderError('Replacement stopped: '+op['error']+'. Review the retained operation; do not submit a second deletion.') from e
+            next_step = {'NOT_SENT': 'No OCI request was sent. Close this preparation before previewing again.',
+                         'REJECTED': 'OCI rejected the request. Review the error and close this preparation.'}.get(
+                         op['submission'], 'Resume verification; do not submit a second deletion.')
+            raise ProviderError('Replacement stopped: '+op['error'].rstrip('.')+'. '+next_step) from e
     def get(self,ident):
         op=self.operation()
         if not op or op['id']!=ident:raise ProviderError('Replacement operation changed. Refresh before continuing.')
@@ -196,7 +197,7 @@ class Replacement:
         inv=self.p.inventory();row=next((r for r in inv['nodes'] if r['name']==op['new_node_name']),{})
         if not inv.get('driver_ready') or row.get('issues') or not any(d.get('valid') for d in row.get('devices',[])):
             self.save(op,'DEVICE_PENDING');return self.result(op,'Host checks passed; Dranet/device readiness still needs attention.')
-        peers=[r['name'] for r in inv['nodes'] if r['name']!=op['new_node_name'] and r.get('mode')=='dranet' and r.get('ready') and not r.get('cordoned') and not r.get('issues') and not r.get('host_issues') and any(d.get('valid') and not d.get('allocated') for d in r.get('devices',[]))]
+        peers=[r['name'] for r in inv['nodes'] if r['name']!=op['new_node_name'] and r.get('pool','rdma')==row.get('pool','rdma') and r.get('mode')=='dranet' and r.get('ready') and not r.get('cordoned') and not r.get('issues') and not r.get('host_issues') and any(d.get('valid') and not d.get('allocated') for d in r.get('devices',[]))]
         if not peers or not any(d.get('valid') and not d.get('allocated') for d in row.get('devices',[])):
             self.save(op,'FUNCTIONAL_TEST_PENDING');return self.result(op,'Host/device checks passed. Cross-node test requires a second healthy free worker; functional verification is pending.')
         self.p.report_progress('Measuring replacement against a free peer',3,4,peers[0])
